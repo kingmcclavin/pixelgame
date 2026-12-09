@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { LEVELS, getLevel } from '../game/levels';
-import { renderThumb } from '../game/thumbnails';
+import { renderThumbAsync } from '../game/thumbnails';
 import { go, nextLevelToPlay, setState, useStore } from '../state/store';
 import { sfx } from '../audio/audio';
 import { IconGear } from './icons';
@@ -15,9 +15,9 @@ export function MainMenu() {
   const showcase = [...LEVELS].reverse().find((l) => save.completed[l.id])?.id ?? 'c5';
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      if (!bg.current) return;
-      const src = renderThumb(showcase, 'all');
+    let alive = true;
+    void renderThumbAsync(showcase, 'all', () => alive).then((src) => {
+      if (!alive || !bg.current || !src) return;
       const c = document.createElement('canvas');
       c.width = src.width;
       c.height = src.height;
@@ -27,8 +27,10 @@ export function MainMenu() {
       c.style.width = src.width * k + 'px';
       c.style.height = src.height * k + 'px';
       bg.current.replaceChildren(c);
-    }, 30);
-    return () => clearTimeout(t);
+    });
+    return () => {
+      alive = false;
+    };
   }, [showcase]);
 
   const standalone = (navigator as Navigator & { standalone?: boolean }).standalone || matchMedia('(display-mode: standalone)').matches;

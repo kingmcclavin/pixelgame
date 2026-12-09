@@ -25,7 +25,7 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     // App shell: serve cached index for navigations, refresh in background.
     event.respondWith(
-      caches.match('./').then((cached) => {
+      caches.match('./', { ignoreVary: true }).then((cached) => {
         const network = fetch(req)
           .then((res) => {
             if (res.ok) caches.open(CACHE).then((c) => c.put('./', res.clone()));
@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    caches.match(req).then(
+    caches.match(req, { ignoreVary: true }).then(
       (cached) =>
         cached ||
         fetch(req).then((res) => {

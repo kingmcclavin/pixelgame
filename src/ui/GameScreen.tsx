@@ -5,6 +5,7 @@ import { getState, go, setState, updateSave, useStore } from '../state/store';
 import { playMusic, sfx } from '../audio/audio';
 import { haptic } from '../haptics';
 import { Inventory } from './Inventory';
+import { clearThumbQueue } from '../game/thumbnails';
 import { IconBack, IconBulb, IconFit, IconGear, IconUndo } from './icons';
 
 interface Props {
@@ -31,6 +32,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
   const showToast = useCallback((msg: string) => setToast({ msg, id: Date.now() }), []);
 
   useEffect(() => {
+    clearThumbQueue();
     playMusic(world.music);
     if (fresh) {
       updateSave((s) => {
@@ -161,7 +163,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
             >
               <IconUndo />
             </button>
-            <div className="sel-label">{selItem ? `${selItem.name}${selItem.count > 1 ? ` ×${selItem.count}` : ''}` : ''}</div>
+            <div className="sel-label">{selItem && <span key={selItem.kind}>{`${selItem.name}${selItem.count > 1 ? ` ×${selItem.count}` : ''}`}</span>}</div>
             <button className="icon-btn" aria-label="Fit view" onClick={() => ctrlRef.current?.fit(true)}>
               <IconFit />
             </button>

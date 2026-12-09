@@ -150,21 +150,42 @@ function hitPrim(p: Prim, ox: number, oy: number, oz: number, dx: number, dy: nu
       let tmin = -Infinity;
       let tmax = Infinity;
       let axis = 0;
-      const lo = [p.x, p.y, p.z];
-      const hi = [p.x + p.w, p.y + p.d, p.z + p.h];
-      const o = [ox, oy, oz];
-      const d = [dx, dy, dz];
-      for (let i = 0; i < 3; i++) {
-        if (Math.abs(d[i]) < 1e-12) {
-          if (o[i] < lo[i] || o[i] > hi[i]) return false;
-          continue;
-        }
-        let t1 = (lo[i] - o[i]) / d[i];
-        let t2 = (hi[i] - o[i]) / d[i];
+      // x slab
+      if (Math.abs(dx) < 1e-12) {
+        if (ox < p.x || ox > p.x + p.w) return false;
+      } else {
+        let t1 = (p.x - ox) / dx;
+        let t2 = (p.x + p.w - ox) / dx;
         if (t1 > t2) [t1, t2] = [t2, t1];
         if (t1 > tmin) {
           tmin = t1;
-          axis = i;
+          axis = 0;
+        }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return false;
+      }
+      if (Math.abs(dy) < 1e-12) {
+        if (oy < p.y || oy > p.y + p.d) return false;
+      } else {
+        let t1 = (p.y - oy) / dy;
+        let t2 = (p.y + p.d - oy) / dy;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        if (t1 > tmin) {
+          tmin = t1;
+          axis = 1;
+        }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return false;
+      }
+      if (Math.abs(dz) < 1e-12) {
+        if (oz < p.z || oz > p.z + p.h) return false;
+      } else {
+        let t1 = (p.z - oz) / dz;
+        let t2 = (p.z + p.h - oz) / dz;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        if (t1 > tmin) {
+          tmin = t1;
+          axis = 2;
         }
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) return false;
@@ -501,10 +522,10 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
         if (ramp[i] < 0) continue;
-        const nbs = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < Hh - 1 ? i + W : -1];
         let darker = false;
         let lit = false;
-        for (const j of nbs) {
+        for (let k = 0; k < 4; k++) {
+          const j = k === 0 ? (x > 0 ? i - 1 : -1) : k === 1 ? (x < W - 1 ? i + 1 : -1) : k === 2 ? (y > 0 ? i - W : -1) : y < Hh - 1 ? i + W : -1;
           if (j < 0 || ramp[j] === -1) continue;
           if (pid[j] !== pid[i]) {
             // neighbor clearly in front → draw an inner contour line
@@ -526,6 +547,7 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
   const img = g.createImageData(W, Hh);
   const data = new Uint32Array(img.data.buffer);
   const mask = new Uint8Array(N);
+  const shadowMask = new Uint8Array(N);
   let mx = 0;
   let my = 0;
   let mc = 0;
@@ -565,22 +587,35 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
 
   if (shadows) {
     const prims = model.prims.filter((p) => (!p.occ || p.so) && !p.ns);
-    for (let y = 0; y < Hh; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = y * W + x;
-        if (mask[i]) continue;
-        const a = x + x0 + 0.5;
-        const b = y + y0 + 0.5;
-        const gx = a / 32 + b / 16;
-        const gy = b / 16 - a / 32;
-        let hit = false;
-        for (const p of prims) {
+    // screen-space bounds of each primitive's shadow, to limit ray tests
+    const boxes = prims.map((p) => {
+      const b = primBounds(p);
+      const top = Math.max(0, b[5]);
+      const k = top / L[2];
+      const sb1 = screenBox([b[0], b[1], 0, b[3], b[4], 0]);
+      const sb2 = screenBox([b[0] - L[0] * k, b[1] - L[1] * k, 0, b[3] - L[0] * k, b[4] - L[1] * k, 0]);
+      return [Math.min(sb1[0], sb2[0]) - x0, Math.min(sb1[1], sb2[1]) - y0, Math.max(sb1[2], sb2[2]) - x0, Math.max(sb1[3], sb2[3]) - y0];
+    });
+    for (let pi = 0; pi < prims.length; pi++) {
+      const p = prims[pi];
+      const bb = boxes[pi];
+      const ys = Math.max(0, bb[1]);
+      const ye = Math.min(Hh, bb[3]);
+      const xs = Math.max(0, bb[0]);
+      const xe = Math.min(W, bb[2]);
+      for (let y = ys; y < ye; y++) {
+        for (let x = xs; x < xe; x++) {
+          const i = y * W + x;
+          if (mask[i] || shadowMask[i]) continue;
+          const a = x + x0 + 0.5;
+          const b = y + y0 + 0.5;
+          const gx = a / 32 + b / 16;
+          const gy = b / 16 - a / 32;
           if (hitPrim(p, gx, gy, 0.001, L[0], L[1], L[2])) {
-            hit = true;
-            break;
+            shadowMask[i] = 1;
+            data[i] = (70 << 24) | (60 << 16) | (24 << 8) | 20;
           }
         }
-        if (hit) data[i] = (70 << 24) | (60 << 16) | (24 << 8) | 20;
       }
     }
   }

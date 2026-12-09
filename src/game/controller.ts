@@ -160,9 +160,10 @@ export class GameController {
     if (this.selected && !map.has(this.selected)) this.selected = null;
     this.cacheDirty = true;
     this.dirty = true;
-    if (notify && this.phase !== oldPhase && this.phase !== Infinity && oldPhase !== Infinity) {
+    if (notify && this.phase > oldPhase && this.phase !== Infinity) {
       this.hooks.sound('phase');
-      this.hooks.onToast(this.phase === 1 ? 'Foundations ready – start building!' : 'Finishing touches unlocked!');
+      const maxPhase = Math.max(...this.level.pieces.map((p) => p.phase));
+      this.hooks.onToast(this.phase === maxPhase ? 'Finishing touches unlocked!' : 'Groundwork done – start building!');
     }
     if (notify) this.hooks.onChange();
   }

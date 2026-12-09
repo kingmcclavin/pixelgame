@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { queueThumb, renderThumb } from '../game/thumbnails';
+import { renderThumbAsync } from '../game/thumbnails';
 
 interface Props {
   level: string;
@@ -9,6 +9,13 @@ interface Props {
 }
 
 /** Lazily rendered pixel-perfect preview of a level. */
+// one thumbnail at a time, in order
+let chain: Promise<void> = Promise.resolve();
+function lock(job: () => Promise<void>) {
+  chain = chain.then(job, job);
+  return chain;
+}
+
 export function Thumb({ level, placed, maxW, maxH }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -16,9 +23,9 @@ export function Thumb({ level, placed, maxW, maxH }: Props) {
   useEffect(() => {
     let alive = true;
     setReady(false);
-    queueThumb(() => {
-      if (!alive || !host.current) return;
-      const src = renderThumb(level, placed);
+    void lock(async () => {
+      const src = await renderThumbAsync(level, placed, () => alive);
+      if (!alive || !host.current || !src) return;
       const c = document.createElement('canvas');
       c.width = src.width;
       c.height = src.height;

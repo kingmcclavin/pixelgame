@@ -34,6 +34,35 @@ export function renderThumb(id: string, placedIds: string[] | 'all'): HTMLCanvas
   return c;
 }
 
+/**
+ * Pre-generate a level's sprites in small time slices (so touches stay
+ * responsive), then render the thumbnail.
+ */
+export async function renderThumbAsync(id: string, placedIds: string[] | 'all', alive: () => boolean): Promise<HTMLCanvasElement | null> {
+  const key = `${id}:${placedIds === 'all' ? 'all' : placedIds.length}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  await idle();
+  if (!alive()) return null;
+  const sc = sceneFor(id);
+  const placed = new Set(placedIds === 'all' ? sc.level.pieces.map((p) => p.id) : placedIds);
+  let t = performance.now();
+  for (const p of sc.level.pieces) {
+    sc.sprite(p);
+    if (!placed.has(p.id)) sc.ghost(p);
+    if (performance.now() - t > 8) {
+      await idle();
+      if (!alive()) return null;
+      t = performance.now();
+    }
+  }
+  return renderThumb(id, placedIds);
+}
+
+function idle(): Promise<void> {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
 /** Work queue so thumbnails are produced without blocking touches. */
 const queue: (() => void)[] = [];
 let running = false;
