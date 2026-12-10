@@ -668,7 +668,7 @@ button {
   will-change: transform;
 }
 .drag-ghost.snap {
-  filter: drop-shadow(0 0 4px #fff3a0) drop-shadow(0 6px 6px rgba(0, 0, 0, 0.25));
+  filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.25));
 }
 .drag-ghost.fly-back {
   transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s;

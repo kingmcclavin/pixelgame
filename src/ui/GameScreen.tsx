@@ -76,7 +76,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
     ctrlRef.current = ctrl;
     if (import.meta.env.DEV) (window as unknown as { __ctrl: GameController }).__ctrl = ctrl;
     setVer((v) => v + 1);
-    if (!view && initial.length === 0) showToast('Drag pieces onto the land – they glow when close');
+    if (!view && initial.length === 0) showToast('Drag each piece onto its black outline');
     return () => {
       ctrl.destroy();
       ctrlRef.current = null;
@@ -158,7 +158,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
             >
               <IconUndo />
             </button>
-            <div className="sel-label">{ctrl && left > 0 && <span key={selItem?.kind ?? 'left'}>{selItem ? selItem.name : `${left} piece${left === 1 ? '' : 's'} left`}</span>}</div>
+            <div className="sel-label">{ctrl && left > 0 && <span key={selItem?.kind ?? 'left'}>{selItem ? selItem.name : `Stage ${ctrl.stageNo} of ${ctrl.stageCount()} · ${ctrl.stage.size} to go`}</span>}</div>
             <button className="icon-btn" aria-label="Zoom out / in" onClick={() => ctrlRef.current?.toggleFit()}>
               <IconFit />
             </button>

@@ -1,6 +1,6 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Work out where each one belongs and drag it there to build the diorama up. Nothing marks where a piece goes until you place it.
+An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played in **stages of 5 pieces**, like small levels inside the level. The current stage's pieces show as black outlines on the land, and you drag each piece onto its outline to build the diorama up.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
@@ -64,12 +64,12 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 ## How to play
 
-- Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale and starts to **glow when you are close** to its spot, and it snaps in when you let go. A wrong drop is forgiven: the piece flies back to the tray.
+- Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale, so you can match it to its black outline, and it snaps in when you let go. A wrong drop is forgiven: the piece flies back to the tray.
 - You can also tap a piece in the tray, then tap the spot where it belongs.
-- Pieces unlock in a natural order. Groundwork comes first (roads, paths, fields, paving), then structures (walls before roofs, trunks before crowns), then the finishing touches. Newly unlocked pieces appear at the front of the tray.
+- Stages follow a natural order: groundwork first (roads, paths, fields, paving), then structures (walls before roofs, trunks before crowns), then the finishing touches. Each stage groups pieces that are near each other, and the camera glides to the next stage when one is finished.
 - When every piece of an object is in place, it pops into place with a little flash.
 - **Camera:** pinch to zoom, drag with one finger to pan (with a gentle fling), and use the frame button to switch between the whole map and a close-up. The page itself never scrolls.
-- Use **Undo** to remove the last piece and **Hint** (unlimited) to show a pulsing ring and arrow where the selected piece goes, without revealing its outline.
+- Use **Undo** to remove the last piece and **Hint** (unlimited) to make the selected piece's outline pulse, with an arrow above it.
 - Settings cover music and sound-effect volume, mute, haptics and a "free play" option that unlocks every level.
 
 ## Project layout
