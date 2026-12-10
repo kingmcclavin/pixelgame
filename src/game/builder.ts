@@ -1,6 +1,80 @@
 import type { Model, Prim } from '../engine/model';
+import { box, M, PX } from '../engine/shapes';
+import { rng } from '../engine/noise';
 import type { GroupDef, LevelDef, PieceDef } from './types';
 import { primFootprint } from './footprint';
+import { makeChunks } from './chunks';
+import { groundOffset, tileMat } from './terrain';
+import { recolor, scalePrim, SCALES } from './variety';
+
+export interface LevelOpts {
+  /** Per-level names for surface families (e.g. lawn → 'Fairway'). */
+  names?: Record<string, string>;
+  /**
+   * Map characters that are built by the player (paving, fields, plots…).
+   * They become ground pieces, and the land underneath starts as `base`.
+   */
+  built?: string;
+  /** Natural ground shown where built surfaces have not been placed yet. */
+  base?: string;
+  /** Size range (tiles) of the ground pieces cut from built surfaces. */
+  chunk?: [number, number];
+}
+
+const DEFAULT_BUILT = 'pcakftFxd=|+:;TIonRLh';
+
+/** Name of a ground piece from the surfaces it contains. */
+function surfaceName(fam: string, chars: Set<string>, n: number): string {
+  if (fam === 'road') {
+    if (chars.has(':') || chars.has(';')) return 'Road with crossing';
+    if (chars.has('+')) return n <= 2 ? 'Junction' : chars.has('=') && chars.has('|') ? 'Crossroads section' : 'Road junction';
+    if (chars.has('=') && chars.has('|')) return 'Road bend';
+    return 'Straight road';
+  }
+  if (fam === 'track') {
+    if (chars.has('o')) return 'Start / finish line';
+    if (chars.has('T') && chars.has('I')) return 'Track corner';
+    return 'Track straight';
+  }
+  if (fam === 'lawn') return 'Pitch turf';
+  if (fam === 'rail') return chars.has('R') && chars.has('L') ? 'Rail crossing' : 'Rail track';
+  return SURFACE_NAMES[fam] ?? 'Ground';
+}
+
+const SURFACE_NAMES: Record<string, string> = {
+  n: 'Concrete bowl',
+  p: 'Paving',
+  c: 'Concrete slabs',
+  a: 'Asphalt',
+  k: 'Cobblestones',
+  t: 'Ploughed soil',
+  f: 'Striped lawn',
+  F: 'Striped lawn',
+  x: 'Building plot',
+  d: 'Dirt path',
+  w: 'Pond water',
+  s: 'Sand',
+  b: 'Wet sand',
+  G: 'Meadow',
+  r: 'Rocky ground',
+  h: 'Boardwalk',
+};
+
+const DECALS: Record<string, { mat: string; pat?: string; name: string }> = {
+  road: { mat: 'metalDark', pat: 'lattice', name: 'with drain' },
+  track: { mat: 'black', name: 'with skid mark' },
+  a: { mat: 'metalDark', pat: 'lattice', name: 'with drain' },
+  c: { mat: 'metalDark', pat: 'lattice', name: 'with drain' },
+  p: { mat: 'metalDark', pat: 'lattice', name: 'with drain' },
+  n: { mat: 'concrete', name: 'with patch' },
+  d: { mat: 'stone', name: 'with stones' },
+  t: { mat: 'stone', name: 'with stones' },
+  x: { mat: 'stone', name: 'with stones' },
+  lawn: { mat: 'flowerW', name: 'with daisies' },
+  k: { mat: 'stoneDark', name: 'with worn stone' },
+  h: { mat: 'woodDark', name: 'with new plank' },
+  default: { mat: 'stone', name: 'with stones' },
+};
 
 export interface AddOpts {
   name: string;
@@ -32,6 +106,10 @@ export class LevelBuilder {
   readonly w: number;
   readonly h: number;
   private heights: number[][];
+  readonly built: string;
+  readonly base: string;
+  /** Seeded random numbers for level scripts (deterministic per level). */
+  readonly rand: () => number;
 
   constructor(
     readonly id: string,
@@ -39,16 +117,36 @@ export class LevelBuilder {
     readonly world: string,
     readonly terrain: string[],
     readonly heightRows?: string[],
+    readonly opts: LevelOpts = {},
   ) {
     this.h = terrain.length;
     this.w = Math.max(...terrain.map((r) => r.length));
+    this.built = opts.built ?? DEFAULT_BUILT;
+    this.base = opts.base ?? 'g';
+    let seed = 17;
+    for (const c of id) seed = (seed * 131 + c.charCodeAt(0)) >>> 0;
+    this.rand = rng(seed);
     this.heights = terrain.map((row, y) =>
       [...row.padEnd(this.w, ' ')].map((ch, x) => {
         const digit = heightRows?.[y]?.[x];
         const base = digit && digit >= '0' && digit <= '9' ? +digit * 0.25 : 0;
-        return base + groundOffset(ch);
+        return base + groundOffset(this.natural(ch));
       }),
     );
+  }
+
+  /** The natural ground a map character starts as. */
+  natural(ch: string) {
+    return ch !== ' ' && this.built.includes(ch) ? this.base : ch;
+  }
+
+  /** Random integer in [a, b]. */
+  int(a: number, b: number) {
+    return a + Math.floor(this.rand() * (b - a + 1));
+  }
+
+  pick<T>(arr: readonly T[]): T {
+    return arr[Math.floor(this.rand() * arr.length)];
   }
 
   /** Terrain surface height at a tile (tiles). */
@@ -114,7 +212,92 @@ export class LevelBuilder {
     return id;
   }
 
+  /** Cut the built surfaces of the map into uniquely shaped ground pieces. */
+  private addSurfacePieces() {
+    const [mn, mx] = this.opts.chunk ?? [3, 7];
+    const chunks = makeChunks(this.terrain, this.built, this.rand, mn, mx);
+    const seen = new Map<string, number>();
+    const ph = this.ph;
+    this.ph = 0;
+    for (const c of chunks) {
+      const x0 = Math.min(...c.tiles.map((t) => t[0]));
+      const y0 = Math.min(...c.tiles.map((t) => t[1]));
+      const z0 = Math.min(...c.tiles.map(([x, y]) => this.height(x, y)));
+      const chars = new Set(c.tiles.map(([x, y]) => this.tile(x, y)));
+      const prims: Prim[] = c.tiles.map(([x, y]) => {
+        const dz = this.height(x, y) - z0;
+        const { top, side } = tileMat(this.tile(x, y));
+        return box(x - x0, y - y0, -0.06, 1, 1, 0.06 + dz + PX * 0.75, top, { top, fx: side, fy: side });
+      });
+      const shape = c.tiles.map(([x, y]) => `${x - x0},${y - y0},${this.tile(x, y)},${Math.round((this.height(x, y) - z0) * 8)}`).sort().join(';');
+      let name = this.opts.names?.[c.ch] ?? surfaceName(c.ch, chars, c.tiles.length);
+      let key = `surface|${c.ch}|${shape}`;
+      // an isolated chunk can repeat another's exact shape: give the copy a small landmark so it is a different piece
+      for (let n = seen.get(key) ?? 0; n > 0; n--) {
+        const [tx, ty] = c.tiles[Math.floor(this.rand() * c.tiles.length)];
+        const d = DECALS[c.ch] ?? DECALS.default;
+        const sz = 0.2 + this.rand() * 0.14;
+        const dz = this.height(tx, ty) - z0;
+        prims.push(box(tx - x0 + 0.2 + this.rand() * (0.6 - sz), ty - y0 + 0.2 + this.rand() * (0.6 - sz), dz + PX * 0.75, sz, sz, PX * 0.5, M(d.mat, d.pat)));
+        if (!name.endsWith(d.name)) name = `${name} ${d.name}`;
+        key += `|${tx - x0},${ty - y0},${sz.toFixed(2)}`;
+      }
+      seen.set(`surface|${c.ch}|${shape}`, (seen.get(`surface|${c.ch}|${shape}`) ?? 0) + 1);
+      this.add({ name, ground: true, x: x0, y: y0, z: z0, prims, kind: hashStr(key) });
+    }
+    this.ph = ph;
+  }
+
+  /**
+   * Repeated prefabs (two identical trees, three identical cars…) get their own
+   * colour and, for small objects, size, so no two pieces are the same.
+   */
+  private varyRepeats() {
+    const groups = new Map<number, PieceDef[]>();
+    for (const p of this.pieces) {
+      if (p.ground) continue;
+      const arr = groups.get(p.group);
+      if (arr) arr.push(p);
+      else groups.set(p.group, [p]);
+    }
+    const seen = new Map<string, number>();
+    for (const ps of groups.values()) {
+      const sig = ps.map((p) => p.kind).join('|');
+      const n = seen.get(sig) ?? 0;
+      seen.set(sig, n + 1);
+      if (n === 0) continue;
+      const f = primFootprint(ps.flatMap((p) => p.model.prims));
+      const small = f[2] - f[0] <= 1.3 && f[3] - f[1] <= 1.3;
+      const k = small ? SCALES[n % SCALES.length] : 1;
+      const cx = (f[0] + f[2]) / 2;
+      const cy = (f[1] + f[3]) / 2;
+      for (const p of ps) {
+        let prims = p.model.prims.map((q) => recolor(q, n));
+        if (k !== 1) prims = prims.map((q) => scalePrim(q, k, cx, cy));
+        p.model = { ...p.model, prims };
+        p.kind = hashStr(p.name + '|' + JSON.stringify(prims));
+      }
+    }
+    // any part still identical to another (e.g. the same chimney on two
+    // different houses) takes the next colour in its family
+    const kinds = new Set<string>();
+    for (const p of this.pieces) {
+      if (p.ground) continue;
+      for (let v = 1; kinds.has(p.kind) && v < 8; v++) {
+        const prims = p.model.prims.map((q) => recolor(q, v));
+        const k = hashStr(p.name + '|' + JSON.stringify(prims));
+        if (!kinds.has(k)) {
+          p.model = { ...p.model, prims };
+          p.kind = k;
+        }
+      }
+      kinds.add(p.kind);
+    }
+  }
+
   build(): LevelDef {
+    this.addSurfacePieces();
+    this.varyRepeats();
     const groups = [...this.groupFoot.values()];
     return {
       id: this.id,
@@ -123,23 +306,12 @@ export class LevelBuilder {
       index: 0,
       w: this.w,
       h: this.h,
-      terrain: this.terrain,
+      terrain: this.terrain.map((row) => [...row].map((ch) => this.natural(ch)).join('')),
       heights: this.heightRows,
       pieces: this.pieces,
       groups,
       drawOrder: sortGroups(groups),
     };
-  }
-}
-
-export function groundOffset(ch: string): number {
-  switch (ch) {
-    case 'w':
-      return -0.125;
-    case 'W':
-      return -0.1875;
-    default:
-      return 0;
   }
 }
 

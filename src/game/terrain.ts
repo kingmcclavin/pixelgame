@@ -1,9 +1,20 @@
 import type { Mat, Model, Prim } from '../engine/model';
 import { box, M } from '../engine/shapes';
-import { groundOffset } from './builder';
 import type { LevelDef } from './types';
 
 export const BASE_Z = -0.6;
+
+/** Height offset of a terrain character (water sits a little lower). */
+export function groundOffset(ch: string): number {
+  switch (ch) {
+    case 'w':
+      return -0.125;
+    case 'W':
+      return -0.1875;
+    default:
+      return 0;
+  }
+}
 
 const SIDE = M('grass', 'soilside');
 
@@ -41,6 +52,30 @@ export function tileMat(ch: string): { top: Mat; side: Mat } {
       return { top: M('rock', 'speckle', { a: 0.12, b: 1 }), side: M('rock', 'stoneblocks') };
     case 'b':
       return { top: M('sandDark', 'speckle', { a: 0.1 }), side: M('sandDark', 'soilside') };
+    case '=':
+      return { top: M('asphalt', 'road', { a: 0 }), side: M('asphalt', 'soilside') };
+    case '|':
+      return { top: M('asphalt', 'road', { a: 1 }), side: M('asphalt', 'soilside') };
+    case '+':
+      return { top: M('asphalt', 'speckle', { a: 0.06 }), side: M('asphalt', 'soilside') };
+    case ':':
+      return { top: M('asphalt', 'crosswalk', { a: 0 }), side: M('asphalt', 'soilside') };
+    case ';':
+      return { top: M('asphalt', 'crosswalk', { a: 1 }), side: M('asphalt', 'soilside') };
+    case 'T':
+      return { top: M('asphalt', 'track', { a: 0, b: 1 }), side: M('asphalt', 'soilside') };
+    case 'I':
+      return { top: M('asphalt', 'track', { a: 1, b: 1 }), side: M('asphalt', 'soilside') };
+    case 'o':
+      return { top: M('white', 'wcheck', { a: 4 }), side: M('asphalt', 'soilside') };
+    case 'n':
+      return { top: M('concrete', 'speckle', { a: 0.05 }), side: M('concrete', 'soilside') };
+    case 'R':
+      return { top: M('stoneDark', 'rails', { a: 0 }), side: M('stoneDark', 'soilside') };
+    case 'L':
+      return { top: M('stoneDark', 'rails', { a: 1 }), side: M('stoneDark', 'soilside') };
+    case 'h':
+      return { top: M('woodLight', 'planks', { b: 2 }), side: M('wood', 'soilside') };
     default:
       return { top: M('grass', 'grass'), side: SIDE };
   }

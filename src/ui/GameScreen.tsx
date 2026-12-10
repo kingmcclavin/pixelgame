@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GameController } from '../game/controller';
 import { LEVELS, getLevel, levelIndex, worldOf } from '../game/levels';
-import { getState, go, setState, updateSave, useStore } from '../state/store';
+import { getState, go, setState, updateSave } from '../state/store';
 import { playMusic, sfx } from '../audio/audio';
 import { haptic } from '../haptics';
 import { Inventory } from './Inventory';
@@ -23,7 +23,6 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
   const [toast, setToast] = useState<{ msg: string; id: number } | null>(null);
   const [complete, setComplete] = useState<null | { bricks: number; first: boolean }>(null);
   const [hideOverlay, setHideOverlay] = useState(false);
-  const seams = useStore((s) => s.save.settings.seams);
   const level = getLevel(levelId);
   const world = worldOf(levelId);
   const idx = levelIndex(levelId);
@@ -70,7 +69,6 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
         onToast: showToast,
         sound: (n) => sfx[n](),
         haptic,
-        guides: () => getState().save.settings.seams,
       },
       initial,
       view,
@@ -78,7 +76,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
     ctrlRef.current = ctrl;
     if (import.meta.env.DEV) (window as unknown as { __ctrl: GameController }).__ctrl = ctrl;
     setVer((v) => v + 1);
-    if (!view && initial.length === 0) showToast('Drag each piece into its spot in the dark shapes');
+    if (!view && initial.length === 0) showToast('Drag pieces onto the land – they glow when close');
     return () => {
       ctrl.destroy();
       ctrlRef.current = null;
@@ -108,13 +106,10 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
     };
   });
 
-  useEffect(() => {
-    ctrlRef.current?.refresh();
-  }, [seams]);
-
   const ctrl = ctrlRef.current;
   const pct = ctrl ? Math.round(ctrl.progress() * 100) : 0;
   const left = ctrl ? ctrl.total - ctrl.placed.size : 0;
+  const selItem = ctrl?.inventory.find((i) => i.kind === ctrl.selected);
 
   return (
     <div className="screen game" style={{ background: `linear-gradient(${world.sky[0]}, ${world.sky[1]})` }}>
@@ -163,7 +158,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
             >
               <IconUndo />
             </button>
-            <div className="sel-label">{ctrl && left > 0 && <span>{`${left} piece${left === 1 ? '' : 's'} left`}</span>}</div>
+            <div className="sel-label">{ctrl && left > 0 && <span key={selItem?.kind ?? 'left'}>{selItem ? selItem.name : `${left} piece${left === 1 ? '' : 's'} left`}</span>}</div>
             <button className="icon-btn" aria-label="Zoom out / in" onClick={() => ctrlRef.current?.toggleFit()}>
               <IconFit />
             </button>

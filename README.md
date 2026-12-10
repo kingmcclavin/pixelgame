@@ -1,10 +1,10 @@
 # Tiny Dioramas
 
-An isometric pixel-art jigsaw puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 small worlds starts as solid black silhouettes. Every house, tree, car and road is broken into irregular shards that sit mixed together in the tray. Work out where each shard belongs from its shape, then drag it into place until the whole scene is rebuilt in colour.
+An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Work out where each one belongs and drag it there to build the diorama up. Nothing marks where a piece goes until you place it.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
-- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal.
+- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal. Maps grow from 18×18 to 30×26 tiles, with about 75 to 165 pieces each.
 - All pixel art is generated procedurally at runtime from small 3D primitive models. There are no image assets apart from the app icons.
 - Progress is saved automatically in IndexedDB, with a localStorage fallback, and resumes mid-level.
 - It works fully offline once loaded, through a service worker, and can be installed to the Home Screen as a PWA.
@@ -64,13 +64,13 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 ## How to play
 
-- Drag a shard up from the tray and drop it where it fits inside a dark silhouette. It snaps in when it's in the right spot. The dragged shard is shown at the scene's own scale, so you can compare its shape with the silhouette.
-- You can also tap a shard in the tray, then tap the exact spot where it belongs.
-- When every shard of an object is in place, the object flashes and comes to life.
-- Wrong placements are forgiven: the shard flies back to the tray.
-- Use **Undo** to remove the last shard, **Hint** to see where the selected shard goes (unlimited), and the **zoom** button to switch between the close-up and the whole diorama.
-- Pinch or scroll to zoom, and drag to pan.
-- Settings cover music and sound effect volume, mute, haptics, **piece outlines** (shows the cuts inside the silhouettes for an easier game), and a "free play" option that unlocks every level.
+- Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale and starts to **glow when you are close** to its spot, and it snaps in when you let go. A wrong drop is forgiven: the piece flies back to the tray.
+- You can also tap a piece in the tray, then tap the spot where it belongs.
+- Pieces unlock in a natural order. Groundwork comes first (roads, paths, fields, paving), then structures (walls before roofs, trunks before crowns), then the finishing touches. Newly unlocked pieces appear at the front of the tray.
+- When every piece of an object is in place, it pops into place with a little flash.
+- **Camera:** pinch to zoom, drag with one finger to pan (with a gentle fling), and use the frame button to switch between the whole map and a close-up. The page itself never scrolls.
+- Use **Undo** to remove the last piece and **Hint** (unlimited) to show a pulsing ring and arrow where the selected piece goes, without revealing its outline.
+- Settings cover music and sound-effect volume, mute, haptics and a "free play" option that unlocks every level.
 
 ## Project layout
 
@@ -78,16 +78,18 @@ New versions are picked up automatically: the app shell updates in the backgroun
 src/
   engine/        procedural pixel-art renderer
     raster.ts      ray-cast isometric rasterizer (z-buffer, lighting, outlines, shadows)
-    shatter.ts     cuts an object's sprite into irregular jigsaw shards
     materials.ts   colour ramps + surface patterns (brick, shingles, leaves, water…)
     shapes.ts      primitive helpers: box, cyl, cone, sphere, gable, hip…
     sprites.ts     sprite / ghost / glow caches
   game/
-    builder.ts     LevelBuilder DSL
-    terrain.ts     ASCII terrain → ground tiles
+    builder.ts     LevelBuilder DSL: phases, deps, ground pieces, automatic variety
+    tilemap.ts     helpers for drawing maps (roads, blobs, rectangles)
+    chunks.ts      cuts built surfaces (roads, paths, fields…) into uniquely shaped pieces
+    variety.ts     recolour / resize rules that keep repeated objects distinct
+    terrain.ts     map characters → ground tiles
     prefabs/       reusable multi-piece objects (house, tree, boat, car…)
     levels/        world1..world4 level definitions + world metadata
-    scene.ts       objects, silhouettes, shards and drawing
+    scene.ts       objects, parts and drawing (only placed parts are drawn)
     controller.ts  camera, input, placement rules, undo, hints, effects
     thumbnails.ts  time-sliced preview rendering
   state/         save data (IndexedDB) + app store
@@ -98,27 +100,23 @@ src/
 
 ## Adding a level
 
-Levels are plain data built with `LevelBuilder`. Each prefab (`house`, `tree`, `boat`…) adds one object to the scene, built from a few 3D parts: a house has a foundation, walls, a roof, a door and windows. At load time each object's finished sprite is cut into jigsaw shards automatically. Larger objects get more shards, and identical objects produce identical shards, which stack in the tray and fit either spot.
+Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. *Built* surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) start as natural ground. They are cut automatically into ground pieces of 3–7 tiles, each with its own shape.
 
-`b.phase()` calls are kept in the level files for organisation (groundwork, structures, details). In play, every shard is available from the start.
+Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts, and every part is a piece. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
 
 ```ts
 // src/game/levels/world1.ts
 function myCottage() {
-  const b = new LevelBuilder('c6', 'My Cottage', 'countryside', [
-    'gggggg',
-    'ggxxgg', // x = building plot, g = grass, w = water … (see terrain.ts)
-    'ggxxgg',
-    'ggxggg',
-  ]);
-  b.phase(0);                                   // groundwork (organisation only)
-  groundPatch(b, 2, 3, 1, 1, 'Garden path', M('cobble', 'cobble'));
-  b.phase(1);                                   // structures
-  house(b, 2, 1, { w: 2, d: 2, roof: 'roofRed' });
-  tree(b, 5, 0, 'apple');
-  b.phase(2);                                   // details
-  bush(b, 1, 3);
-  fence(b, 4, 3, 'x', { len: 2 });
+  const m = new TileMap(12, 10);               // grass everywhere
+  m.rect(5, 6, 1, 4, 'd');                     // a dirt path (becomes ground pieces)
+  m.blob(9, 7, 1.6, 1.2, 'w');                 // a natural pond
+  const b = new LevelBuilder('c6', 'My Cottage', 'countryside', m.rows());
+  b.phase(1);                                  // structures
+  house(b, 4, 3, { w: 2, d: 2, roof: 'roofRed' });
+  tree(b, 1, 1, 'apple');
+  b.phase(2);                                  // details
+  bush(b, 7, 4);
+  fence(b, 1, 6, 'x', { len: 3 });
   return b.build();
 }
 
@@ -137,7 +135,7 @@ To inspect a level while authoring, run `npm run dev` and open `http://localhost
 | `z` | Zoom |
 | `f` | Fraction of pieces placed |
 
-Terrain characters are listed at the top of `src/game/terrain.ts`.
+Terrain characters are listed in `tileMat` in `src/game/terrain.ts`. Open `test.html?audit=c6` to list any duplicate or look-alike pieces.
 
 ## Icons
 

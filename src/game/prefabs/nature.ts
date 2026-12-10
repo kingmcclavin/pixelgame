@@ -30,6 +30,8 @@ export function tree(b: LevelBuilder, x: number, y: number, kind: TreeKind = 'oa
   const crown: Prim[] = [ell(cx, cy, 0.95 * s, 0.47 * s, 0.47 * s, 0.4 * s, leaf), ell(cx + 0.18 * s, cy + 0.12 * s, 0.82 * s, 0.26 * s, 0.26 * s, 0.24 * s, leaf)];
   const top: Prim[] = [ell(cx - 0.05 * s, cy, 1.38 * s, 0.33 * s, 0.33 * s, 0.3 * s, leaf)];
   const g = b.group();
+  const th = 0.85 * (0.88 + b.rand() * 0.3);
+  const br = b.rand() < 0.5 ? 1 : -1;
   const trunk = b.add({
     name: 'Tree trunk',
     group: g,
@@ -37,8 +39,8 @@ export function tree(b: LevelBuilder, x: number, y: number, kind: TreeKind = 'oa
     y,
     deps: o.deps,
     prims: [
-      cyl(cx, cy, 0, 0.11 * s, 0.85 * s, M('bark', 'bark')),
-      box(cx - 0.05 * s, cy + 0.05 * s, 0.55 * s, 0.22 * s, 0.05 * s, 0.05 * s, M('bark')),
+      cyl(cx, cy, 0, 0.11 * s, th * s, M('bark', 'bark')),
+      br > 0 ? box(cx - 0.05 * s, cy + 0.05 * s, 0.5 * s, 0.22 * s, 0.05 * s, 0.05 * s, M('bark')) : box(cx + 0.05 * s, cy - 0.05 * s, 0.6 * s, 0.05 * s, 0.22 * s, 0.05 * s, M('bark')),
       ...shadowOnly([...crown, ...top]),
     ],
   });

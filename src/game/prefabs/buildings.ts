@@ -50,64 +50,66 @@ export function house(b: LevelBuilder, x: number, y: number, o: HouseOpts = {}) 
   const h = o.h ?? 0.95;
   const axis = o.axis ?? (w >= d ? 'x' : 'y');
   const rh = o.roofH ?? Math.min(w, d) * 0.42;
-  const trim = o.trim ?? 'white';
+  const trim = o.trim ?? b.pick(['white', 'white', 'cream', 'woodLight', 'yellow', 'teal']);
+  const doorCol = b.pick(['woodDark', 'red', 'blue', 'green', 'wood', 'purple']);
   const roofMat = o.thatch ? M('thatch', 'thatch') : M(o.roof ?? 'roofRed', 'shingles');
   const roof: Prim[] = o.hipRoof ? hip(0, 0, F + h, w, d, rh, roofMat, 0.12) : gable(0, 0, F + h, w, d, rh, axis, roofMat, wallMat(o), 0.12);
   const g = b.group();
-  const found = b.add({
-    name: 'Foundation',
+  const doorFace = o.door ?? 'y';
+  const dlen = doorFace === 'y' ? w : d;
+  const dpos = Math.max(0.15, dlen / 2 - 0.22 - (dlen >= 2 ? 0.35 : 0));
+  const wz = F + h * 0.38;
+  const faceWin = (f: 'x' | 'y') => {
+    const len = f === 'y' ? w : d;
+    const n = o.windows ?? Math.max(1, Math.round(len * 1.1));
+    const out: Prim[] = [];
+    for (let i = 0; i < n; i++) {
+      const pos = ((i + 0.5) / n) * len - 0.19;
+      if (f === doorFace && Math.abs(pos + 0.19 - (dpos + 0.22)) < 0.5) continue;
+      out.push(windowPrim(f, pos, f === 'y' ? d : w, wz, trim));
+      if (o.flowerBoxes) {
+        const fl = M('leaf', 'fruit', { r2: b.pick(['flowerR', 'flowerY', 'flowerP', 'flowerW']), a: 0.4 });
+        out.push(f === 'y' ? box(pos - PX, d, wz - 0.12, 0.5, 0.12, 0.1, M('woodDark'), { top: fl }) : box(w, pos - PX, wz - 0.12, 0.12, 0.5, 0.1, M('woodDark'), { top: fl }));
+      }
+    }
+    if (h > 1.4) for (let i = 0; i < n; i++) out.push(windowPrim(f, ((i + 0.5) / n) * len - 0.19, f === 'y' ? d : w, F + h * 0.72, trim));
+    return out;
+  };
+  const side: 'x' | 'y' = doorFace === 'y' ? 'x' : 'y';
+  // walls carry the foundation and the side windows, so every house's walls are their own piece
+  const walls = b.add({
+    name: o.name ? `${o.name} walls` : 'Walls & foundation',
     group: g,
     x,
     y,
     deps: o.deps,
-    prims: [box(-0.04, -0.04, 0, w + 0.08, d + 0.08, F, M(o.base ?? 'stone', 'stoneblocks'))],
+    prims: [
+      box(-0.04, -0.04, 0, w + 0.08, d + 0.08, F, M(o.base ?? 'stone', 'stoneblocks')),
+      box(0, 0, F, w, d, h, wallMat(o)),
+      box(w - PX, d - PX, F, PX * 1.5, PX * 1.5, h, M(trim)),
+      ...faceWin(side),
+      ...shadowOnly(roof),
+    ],
   });
-  const walls = b.add({
-    name: o.name ? `${o.name} walls` : 'Walls',
-    group: g,
-    x,
-    y,
-    deps: [found],
-    prims: [box(0, 0, F, w, d, h, wallMat(o)), box(w - PX, d - PX, F, PX * 1.5, PX * 1.5, h, M(trim)), ...shadowOnly(roof)],
-  });
-  const roofId = b.add({ name: 'Roof', group: g, x, y, deps: [walls], prims: noShadow(roof) });
-  const doorFace = o.door ?? 'y';
-  const dlen = doorFace === 'y' ? w : d;
-  const dpos = Math.max(0.15, dlen / 2 - 0.22 - (dlen >= 2 ? 0.35 : 0));
+  const chim: Prim[] = [];
+  if (o.chimney !== false) {
+    const cx = axis === 'x' ? w * (0.6 + b.rand() * 0.2) : w * 0.25;
+    const cy = axis === 'x' ? d * 0.25 : d * (0.6 + b.rand() * 0.2);
+    chim.push(box(cx - 0.12, cy - 0.12, F + h, 0.24, 0.24, rh + 0.25, M('brick', 'brick')), box(cx - 0.15, cy - 0.15, F + h + rh + 0.2, 0.3, 0.3, 0.08, M('stoneDark')));
+  }
+  const roofId = b.add({ name: o.thatch ? 'Thatched roof' : chim.length ? 'Roof & chimney' : 'Roof', group: g, x, y, deps: [walls], prims: [...noShadow(roof), ...chim] });
   b.add({
-    name: 'Door',
+    name: o.name ? `${o.name} front` : 'Front door & windows',
     group: g,
     x,
     y,
     deps: [walls],
-    prims: [doorPrim(doorFace, dpos, doorFace === 'y' ? d : w, F, o.trim === 'white' ? 'woodDark' : 'red', trim), box(doorFace === 'y' ? dpos - 0.05 : w, doorFace === 'y' ? d : dpos - 0.05, 0, doorFace === 'y' ? 0.54 : 0.18, doorFace === 'y' ? 0.18 : 0.54, F, M('stone'))],
+    prims: [
+      doorPrim(doorFace, dpos, doorFace === 'y' ? d : w, F, doorCol, trim),
+      box(doorFace === 'y' ? dpos - 0.05 : w, doorFace === 'y' ? d : dpos - 0.05, 0, doorFace === 'y' ? 0.54 : 0.18, doorFace === 'y' ? 0.18 : 0.54, F, M('stone')),
+      ...faceWin(doorFace),
+    ],
   });
-  // windows
-  const wz = F + h * 0.38;
-  const faces: ('x' | 'y')[] = ['y', 'x'];
-  for (const f of faces) {
-    const len = f === 'y' ? w : d;
-    const n = o.windows ?? Math.max(1, Math.round(len * 1.1));
-    for (let i = 0; i < n; i++) {
-      const pos = ((i + 0.5) / n) * len - 0.19;
-      if (f === doorFace && Math.abs(pos + 0.19 - (dpos + 0.22)) < 0.5) continue;
-      const prims: Prim[] = [windowPrim(f, pos, f === 'y' ? d : w, wz, trim)];
-      if (o.flowerBoxes) {
-        prims.push(
-          f === 'y'
-            ? box(pos - PX, d, wz - 0.12, 0.5, 0.12, 0.1, M('woodDark'), { top: M('leaf', 'fruit', { r2: 'flowerR', a: 0.4 }) })
-            : box(w, pos - PX, wz - 0.12, 0.12, 0.5, 0.1, M('woodDark'), { top: M('leaf', 'fruit', { r2: 'flowerR', a: 0.4 }) }),
-        );
-      }
-      b.add({ name: 'Window', group: g, x, y, deps: [walls], prims });
-    }
-    if (h > 1.4) {
-      for (let i = 0; i < n; i++) {
-        const pos = ((i + 0.5) / n) * len - 0.19;
-        b.add({ name: 'Window', group: g, x, y, deps: [walls], prims: [windowPrim(f, pos, f === 'y' ? d : w, F + h * 0.72, trim)] });
-      }
-    }
-  }
   if (o.awning) {
     b.add({
       name: 'Awning',
@@ -116,18 +118,6 @@ export function house(b: LevelBuilder, x: number, y: number, o: HouseOpts = {}) 
       y,
       deps: [walls],
       prims: doorFace === 'y' ? [quad([0.1, d, F + h * 0.82], [w - 0.2, 0, 0], [0, 0.4, -0.22], M(o.awning, 'stripes', { a: 4 }))] : [quad([w, 0.1, F + h * 0.82], [0, d - 0.2, 0], [0.4, 0, -0.22], M(o.awning, 'stripes', { a: 4 }))],
-    });
-  }
-  if (o.chimney !== false) {
-    const cx = axis === 'x' ? w * 0.72 : w * 0.25;
-    const cy = axis === 'x' ? d * 0.25 : d * 0.72;
-    b.add({
-      name: 'Chimney',
-      group: g,
-      x,
-      y,
-      deps: [roofId],
-      prims: [...occ(roof), box(cx - 0.12, cy - 0.12, F + h, 0.24, 0.24, rh + 0.25, M('brick', 'brick')), box(cx - 0.15, cy - 0.15, F + h + rh + 0.2, 0.3, 0.3, 0.08, M('stoneDark'))],
     });
   }
   return roofId;
@@ -232,7 +222,7 @@ export function block(
   b: LevelBuilder,
   x: number,
   y: number,
-  o: { w?: number; d?: number; floors?: number; color?: string; trim?: string; deps?: string[]; glass?: boolean; roofColor?: string; awning?: string; sign?: string; shopfront?: boolean } = {},
+  o: { w?: number; d?: number; floors?: number; color?: string; trim?: string; deps?: string[]; glass?: boolean; roofColor?: string; awning?: string; sign?: string; shopfront?: boolean; name?: string } = {},
 ) {
   const w = o.w ?? 2;
   const d = o.d ?? 2;
@@ -240,63 +230,89 @@ export function block(
   const fh = 0.75;
   const g = b.group();
   const fm = o.glass ? M(o.color ?? 'metal', 'curtain', { a: 6 }) : M(o.color ?? 'plasterBlue', 'facade', { a: 8, b: 12, r2: o.trim ?? 'white' });
-  let prev = b.add({ name: 'Foundation', group: g, x, y, deps: o.deps, prims: [box(-0.04, -0.04, 0, w + 0.08, d + 0.08, 0.12, M('concrete', 'stoneblocks'))] });
   const top = 0.12 + n * fh;
-  const roofP: Prim[] = [box(0, 0, top, w, d, 0.08, M(o.roofColor ?? 'concrete')), box(-0.03, -0.03, top + 0.08, w + 0.06, d + 0.06, 0.1, M(o.trim ?? 'white'), { top: M(o.roofColor ?? 'roofSlate', 'speckle') })];
-  for (let i = 0; i < n; i++) {
-    const z = 0.12 + i * fh;
-    const extra: Prim[] = i === 0 ? shadowOnly([box(0, 0, 0.12, w, d, n * fh + 0.2, M('white'))]) : [];
-    const shop = i === 0 && o.shopfront;
-    const prims: Prim[] = shop
-      ? [
-          box(0, 0, z, w, d, fh, M(o.color ?? 'plasterBlue', 'speckle', { a: 0.03 }), {
-            fy: M('glass', 'window', { a: w * 16, b: fh * 16 - 2, r2: o.trim ?? 'white' }),
-            fx: M('glass', 'window', { a: d * 16, b: fh * 16 - 2, r2: o.trim ?? 'white' }),
-          }),
-        ]
-      : [box(0, 0, z, w, d, fh, fm)];
-    prev = b.add({ name: i === 0 ? 'Ground floor' : `Floor ${i + 1}`, group: g, x, y, deps: [prev], prims: [...noShadow(prims), ...extra] });
-  }
-  const roof = b.add({ name: 'Flat roof', group: g, x, y, deps: [prev], prims: noShadow(roofP) });
-  b.add({
-    name: 'Rooftop',
-    group: g,
-    x,
-    y,
-    deps: [roof],
-    prims: [box(w * 0.2, d * 0.2, top + 0.18, 0.4, 0.3, 0.25, M('metal'), { top: M('metalDark') }), cyl(w * 0.7, d * 0.4, top + 0.18, 0.2, 0.35, M('woodDark', 'planks', { a: 1 }), M('woodDark')), cone(w * 0.7, d * 0.4, top + 0.53, 0.22, 0.14, M('roofSlate'))],
-  });
-  if (o.awning) {
-    b.add({ name: 'Awning', group: g, x, y, deps: [prev], prims: [quad([0.05, d, 0.12 + fh * 0.88], [w - 0.1, 0, 0], [0, 0.38, -0.2], M(o.awning, 'stripes', { a: 4 }))] });
-  }
-  if (o.sign) {
-    b.add({ name: 'Shop sign', group: g, x, y, deps: [prev], prims: [box(w * 0.2, d, 0.12 + fh + 0.04, w * 0.6, PX * 1.5, 0.3, M(o.sign), { fy: M(o.sign, 'sign', { a: w * 0.6 * 16, b: 4.8 }) })] });
-  }
-  b.add({ name: 'Entrance', group: g, x, y, deps: [prev], prims: [doorPrim('x', d / 2 - 0.25, w, 0.12, 'glassDark', o.trim ?? 'white', 8, 10), box(w, d / 2 - 0.33, 0.12 + 0.68, 0.2, 0.66, PX * 1.5, M(o.trim ?? 'white'))] });
-  return roof;
-}
-
-/** Small market stall / tent with striped pyramid roof. */
-export function stall(b: LevelBuilder, x: number, y: number, color = 'red', o: { deps?: string[]; goods?: string } = {}) {
-  const g = b.group();
-  const roof = hip(0.1, 0.1, 0.75, 0.8, 0.8, 0.4, M(color, 'stripes', { a: 3 }), 0.06);
-  const base = b.add({
-    name: 'Stall counter',
+  const trim = o.trim ?? 'white';
+  // ground floor (with its foundation and entrance)
+  const shop = o.shopfront;
+  const gf: Prim[] = shop
+    ? [
+        box(0, 0, 0.12, w, d, fh, M(o.color ?? 'plasterBlue', 'speckle', { a: 0.03 }), {
+          fy: M('glass', 'window', { a: w * 16, b: fh * 16 - 2, r2: trim }),
+          fx: M('glass', 'window', { a: d * 16, b: fh * 16 - 2, r2: trim }),
+        }),
+      ]
+    : [box(0, 0, 0.12, w, d, fh, fm)];
+  let prev = b.add({
+    name: o.name ?? (shop ? 'Shop floor' : 'Ground floor'),
     group: g,
     x,
     y,
     deps: o.deps,
-    prims: [box(0.15, 0.15, 0, 0.7, 0.7, 0.4, M('wood', 'planks', { b: 2 }), { top: M('woodLight') }), ...[0.12, 0.84].flatMap((px) => [0.12, 0.84].map((py) => box(px, py, 0, PX * 1.5, PX * 1.5, 0.78, M('white')))), ...shadowOnly(roof)],
+    prims: [
+      box(-0.04, -0.04, 0, w + 0.08, d + 0.08, 0.12, M('concrete', 'stoneblocks')),
+      ...noShadow(gf),
+      doorPrim('x', d / 2 - 0.25, w, 0.12, 'glassDark', trim, 8, 10),
+      box(w, d / 2 - 0.33, 0.12 + 0.68, 0.2, 0.66, PX * 1.5, M(trim)),
+      ...shadowOnly([box(0, 0, 0.12, w, d, n * fh + 0.2, M('white'))]),
+    ],
   });
-  b.add({ name: 'Stall roof', group: g, x, y, deps: [base], prims: noShadow(roof) });
-  b.add({
-    name: 'Goods',
+  if (n > 1) {
+    const up: Prim[] = [];
+    for (let i = 1; i < n; i++) up.push(box(0, 0, 0.12 + i * fh, w, d, fh, fm));
+    // a ledge between storeys makes each tower read differently
+    up.push(box(-0.02, -0.02, 0.12 + fh, w + 0.04, d + 0.04, PX, M(trim)));
+    prev = b.add({ name: n === 2 ? 'Upper floor' : `Upper floors (${n - 1})`, group: g, x, y, deps: [prev], prims: noShadow(up) });
+  }
+  const roofP: Prim[] = [box(0, 0, top, w, d, 0.08, M(o.roofColor ?? 'concrete')), box(-0.03, -0.03, top + 0.08, w + 0.06, d + 0.06, 0.1, M(trim), { top: M(o.roofColor ?? 'roofSlate', 'speckle') })];
+  const roof = b.add({ name: 'Flat roof', group: g, x, y, deps: [prev], prims: noShadow(roofP) });
+  // rooftop clutter differs per building
+  const rt = top + 0.18;
+  const r = b.rand;
+  const kit: Prim[][] = [
+    [box(w * 0.15 + r() * 0.3, d * 0.2, rt, 0.4, 0.3, 0.25, M('metal'), { top: M('metalDark') })],
+    [cyl(w * 0.7, d * (0.3 + r() * 0.3), rt, 0.2, 0.35, M('woodDark', 'planks', { a: 1 }), M('woodDark')), cone(w * 0.7, d * 0.45, rt + 0.35, 0.22, 0.14, M('roofSlate'))],
+    [box(w * 0.55, d * 0.6, rt, PX, PX, 0.7, M('metalDark')), box(w * 0.5, d * 0.6, rt + 0.55, 0.12, PX, PX, M('metalDark'))],
+    [box(w * 0.2, d * 0.55, rt, w * 0.45, d * 0.3, 0.12, M('woodLight', 'planks', { b: 2 }), { top: M('leaf', 'fruit', { r2: 'flowerY', a: 0.3 }) })],
+    [box(w * 0.6, d * 0.15, rt, 0.3, 0.3, 0.18, M('concrete'), { top: M('metalDark', 'lattice') }), box(w * 0.6 + 0.05, d * 0.15 + 0.05, rt + 0.18, 0.2, 0.2, 0.05, M('metal'))],
+    [quad([w * 0.2, d * 0.2, rt + 0.05], [w * 0.5, 0, 0], [0, d * 0.4, 0.18], M('blue', 'lattice'))],
+  ];
+  const pickN = 2 + Math.floor(r() * 2);
+  const chosen: Prim[] = [];
+  const order = kit.map((_, i) => i).sort(() => r() - 0.5);
+  for (let i = 0; i < pickN; i++) chosen.push(...kit[order[i]]);
+  b.add({ name: 'Rooftop gear', group: g, x, y, deps: [roof], prims: chosen });
+  // the awning and sign of a shopfront are one piece, so no two shopfronts match
+  const front: Prim[] = [];
+  if (o.awning) front.push(quad([0.05, d, 0.12 + fh * 0.88], [w - 0.1, 0, 0], [0, 0.3 + r() * 0.15, -0.2], M(o.awning, 'stripes', { a: 3 + Math.floor(r() * 3) })));
+  if (o.sign) {
+    const sw = w * (0.45 + r() * 0.3);
+    front.push(box((w - sw) / 2, d, 0.12 + fh + 0.04, sw, PX * 1.5, 0.3, M(o.sign), { fy: M(o.sign, 'sign', { a: sw * 16, b: 4.8 }) }));
+  }
+  if (front.length) b.add({ name: o.awning && o.sign ? 'Awning & sign' : o.awning ? 'Awning' : 'Shop sign', group: g, x, y, deps: [prev], prims: front });
+  return roof;
+}
+
+/** Small market stall / tent with striped pyramid roof. */
+const GOODS: Record<string, string> = { red: 'Tomatoes', orange: 'Oranges', yellow: 'Lemons', green: 'Greens', pink: 'Sweets', teal: 'Fresh fish', blue: 'Blueberries', purple: 'Plums' };
+
+export function stall(b: LevelBuilder, x: number, y: number, color = 'red', o: { deps?: string[]; goods?: string } = {}) {
+  const g = b.group();
+  const goods = o.goods ?? 'red';
+  const roof = hip(0.1, 0.1, 0.75, 0.8, 0.8, 0.3 + b.rand() * 0.2, M(color, 'stripes', { a: 2 + Math.floor(b.rand() * 3) }), 0.06);
+  // the stall frame carries its own striped roof, so every stall is a different piece
+  const base = b.add({
+    name: 'Market stall',
     group: g,
     x,
     y,
-    deps: [base],
-    prims: [sphere(0.35, 0.7, 0.45, 0.07, M(o.goods ?? 'red')), sphere(0.5, 0.72, 0.45, 0.07, M(o.goods ?? 'red')), sphere(0.65, 0.7, 0.45, 0.07, M('yellow')), box(0.6, 0.3, 0.4, 0.2, 0.2, 0.12, M('woodLight'))],
+    deps: o.deps,
+    prims: [box(0.15, 0.15, 0, 0.7, 0.7, 0.4, M('wood', 'planks', { b: 2 }), { top: M('woodLight') }), ...[0.12, 0.84].flatMap((px) => [0.12, 0.84].map((py) => box(px, py, 0, PX * 1.5, PX * 1.5, 0.78, M('white')))), ...roof],
   });
+  const n = 2 + Math.floor(b.rand() * 3);
+  const prims: Prim[] = [];
+  for (let i = 0; i < n; i++) prims.push(sphere(0.3 + i * (0.4 / n), 0.68 + (i % 2) * 0.05, 0.45, 0.065 + b.rand() * 0.02, M(i === n - 1 && b.rand() < 0.5 ? 'yellow' : goods)));
+  prims.push(box(0.55 + b.rand() * 0.1, 0.25, 0.4, 0.2, 0.2, 0.1 + b.rand() * 0.08, M('woodLight'), { top: M(goods, 'dots', { r2: 'leaf', a: 0.4 }) }));
+  b.add({ name: GOODS[goods] ?? 'Goods', group: g, x, y, deps: [base], prims });
 }
 
 /** Gazebo / bandstand: deck → posts → roof. */

@@ -5,7 +5,6 @@ export interface Settings {
   sfx: number; // 0..1
   muted: boolean;
   haptics: boolean;
-  seams: boolean; // show the cuts between pieces inside silhouettes (easier)
   freePlay: boolean; // unlock every level
 }
 
@@ -31,7 +30,6 @@ export const DEFAULT_SETTINGS: Settings = {
   sfx: 0.8,
   muted: false,
   haptics: true,
-  seams: false,
   freePlay: false,
 };
 
