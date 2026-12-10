@@ -46,7 +46,7 @@ interface Drag {
   warm: number;
 }
 
-const STAGE = 5; // pieces per stage
+const STAGE = 5; // pieces per stage of small things
 const LIFT = 70; // px the dragged piece floats above the finger
 
 export class GameController {
@@ -63,6 +63,7 @@ export class GameController {
   /** The pieces of the current stage: a handful at a time, like levels within the level. */
   stage = new Set<string>();
   stageNo = 0;
+  private defParts = new Map<string, Part[]>();
   phase = 0;
   /** Base tray order (shuffled within each phase). */
   private trayRank = new Map<string, number>();
@@ -119,6 +120,11 @@ export class GameController {
     this.scene = new Scene(level);
     this.parts = this.scene.allParts();
     this.total = this.parts.length;
+    for (const p of this.parts) {
+      const l = this.defParts.get(p.def.id);
+      if (l) l.push(p);
+      else this.defParts.set(p.def.id, [p]);
+    }
     trayOrder(this.parts, level.id).forEach((p, i) => this.trayRank.set(p.id, i));
     this.view = view;
     const valid = new Set(this.parts.map((p) => p.id));
@@ -166,24 +172,25 @@ export class GameController {
     const unplaced = this.parts.filter((p) => !this.placed.has(p.id));
     const oldPhase = this.phase;
     this.phase = unplaced.length ? Math.min(...unplaced.map((p) => p.def.phase)) : Infinity;
-    this.available = new Set(unplaced.filter((p) => p.def.phase === this.phase && p.def.deps.every((d) => this.placed.has(d))).map((p) => p.id));
-    for (const id of [...this.stage]) if (!this.available.has(id)) this.stage.delete(id);
+    for (const id of [...this.stage]) if (this.placed.has(id)) this.stage.delete(id);
     let newStage = false;
-    if (!this.stage.size && this.available.size) {
+    if (!this.stage.size && unplaced.length) {
       this.buildStage();
       newStage = true;
     }
+    // every piece of the current stage can go in, in any order
+    this.available = new Set(this.stage);
     this.unlockTick++;
     for (const id of [...this.unlockedAt.keys()]) if (!this.available.has(id)) this.unlockedAt.delete(id);
     for (const id of this.available) if (!this.unlockedAt.has(id)) this.unlockedAt.set(id, this.unlockTick);
     const order = this.parts
       .filter((p) => this.stage.has(p.id))
-      .sort((a, b) => this.unlockedAt.get(b.id)! - this.unlockedAt.get(a.id)! || this.trayRank.get(a.id)! - this.trayRank.get(b.id)!);
+      .sort((a, b) => this.unlockedAt.get(b.id)! - this.unlockedAt.get(a.id)! || mix(a.id) - mix(b.id));
     const map = new Map<string, InvItem>();
     for (const p of order) {
       const it = map.get(p.kind);
       if (it) it.count++;
-      else map.set(p.kind, { kind: p.kind, name: p.def.name, count: 1, sample: p });
+      else map.set(p.kind, { kind: p.kind, name: p.name, count: 1, sample: p });
     }
     this.inventory = [...map.values()];
     if (this.selected && !map.has(this.selected)) this.selected = null;
@@ -192,49 +199,77 @@ export class GameController {
     this.cacheDirty = true;
     this.dirty = true;
     if (notify && newStage) {
-      this.hooks.sound('phase');
-      const maxPhase = Math.max(...this.parts.map((p) => p.def.phase));
-      const extra = this.phase > oldPhase ? (this.phase === maxPhase ? ' – finishing touches!' : ' – time to build!') : '';
-      this.hooks.onToast(`Stage ${this.stageNo} of ${this.stageCount()}${extra}`);
+      if (this.phase > oldPhase) {
+        this.hooks.sound('phase');
+        const maxPhase = Math.max(...this.parts.map((p) => p.def.phase));
+        this.hooks.onToast(this.phase === maxPhase ? 'Finishing touches!' : 'Groundwork done – time to build!');
+      }
       this.frameStage(true);
     }
     if (notify) this.hooks.onChange();
   }
 
-  /** Pick the next few pieces: the next one in tray order plus its nearest available neighbours. */
-  private buildStage() {
-    const avail = this.parts.filter((p) => this.available.has(p.id)).sort((a, b) => this.trayRank.get(a.id)! - this.trayRank.get(b.id)!);
-    const [sx, sy] = this.scene.center(avail[0]);
-    const d = (p: Part) => {
-      const [x, y] = this.scene.center(p);
-      return Math.hypot(x - sx, (y - sy) * 2);
-    };
-    const pick = [avail[0], ...avail.slice(1).sort((a, b) => d(a) - d(b)).slice(0, STAGE - 1)];
-    this.stage = new Set(pick.map((p) => p.id));
-    this.stageNo = Math.ceil(this.placed.size / STAGE) + 1;
+  /** Is every piece of this part definition placed? */
+  private defDone(defId: string) {
+    return (this.defParts.get(defId) ?? []).every((p) => this.placed.has(p.id));
   }
 
-  /** Stages in the whole level (an estimate while dependencies are still locked). */
-  stageCount() {
-    return Math.max(this.stageNo, Math.ceil(this.total / STAGE));
+  /**
+   * The next stage: one object (its whole silhouette goes black), or a few small
+   * neighbouring objects / ground sections together so a stage is never just one crumb.
+   */
+  private buildStage() {
+    const objs: { i: number; parts: Part[]; rank: number; ground: boolean; c: [number, number] }[] = [];
+    for (let i = 0; i < this.scene.count; i++) {
+      const o = this.scene.obj(i);
+      const left = o.parts.filter((p) => !this.placed.has(p.id));
+      if (!left.length || left[0].def.phase !== this.phase) continue;
+      const blocked = o.parts.some((p) => p.def.deps.some((d) => this.defParts.get(d)?.[0]?.obj !== i && !this.defDone(d)));
+      if (blocked) continue;
+      objs.push({ i, parts: left, rank: Math.min(...left.map((p) => this.trayRank.get(p.id)!)), ground: o.ground, c: [o.x + o.cx, o.y + o.cy] });
+    }
+    if (!objs.length) {
+      // safety net: never get stuck behind a dependency
+      const left = this.parts.filter((p) => !this.placed.has(p.id) && p.def.phase === this.phase);
+      this.stage = new Set(left.slice(0, STAGE).map((p) => p.id));
+      this.stageNo++;
+      return;
+    }
+    objs.sort((a, b) => a.rank - b.rank);
+    const first = objs[0];
+    const pick = [first];
+    let n = first.parts.length;
+    if (n < 4) {
+      const near = objs
+        .slice(1)
+        .filter((o) => o.ground === first.ground && o.parts.length < 4)
+        .map((o) => ({ o, d: Math.hypot(o.c[0] - first.c[0], (o.c[1] - first.c[1]) * 2) }))
+        .filter((x) => x.d < (first.ground ? 260 : 150))
+        .sort((a, b) => a.d - b.d);
+      for (const { o } of near) {
+        if (n >= STAGE) break;
+        pick.push(o);
+        n += o.parts.length;
+      }
+    }
+    this.stage = new Set(pick.flatMap((o) => o.parts.map((p) => p.id)));
+    this.stageNo++;
   }
 
   /** Glide the camera so every piece of the stage is on screen. */
   frameStage(animate: boolean) {
     const ps = [...this.stage].map((id) => this.scene.part(id)!);
     if (!ps.length) return;
-    const x0 = Math.min(...ps.map((p) => p.x)) - 10;
-    const y0 = Math.min(...ps.map((p) => p.y)) - 24;
-    const x1 = Math.max(...ps.map((p) => p.x + p.w)) + 10;
-    const y1 = Math.max(...ps.map((p) => p.y + p.h)) + 10;
+    const x0 = Math.min(...ps.map((p) => p.x + p.box.x)) - 6;
+    const y0 = Math.min(...ps.map((p) => p.y + p.box.y)) - 14;
+    const x1 = Math.max(...ps.map((p) => p.x + p.box.x + p.box.w)) + 6;
+    const y1 = Math.max(...ps.map((p) => p.y + p.box.y + p.box.h)) + 6;
     const top = this.insets.top + 50;
     const bot = this.H - this.insets.bottom - 20;
-    const [ax, ay] = this.worldToScreen(x0, y0);
-    const [bx, by] = this.worldToScreen(x1, y1);
-    if (ax >= 8 && bx <= this.W - 8 && ay >= top && by <= bot && this.s >= this.fitS * 1.2) return;
     const b = this.scene.bounds;
-    const fitStage = Math.min((this.W - 30) / (x1 - x0), (bot - top) / (y1 - y0));
-    const ns = Math.max(this.fitS, Math.min(fitStage, Math.max(this.s, 1.1), this.maxS()));
+    // close-up on the stage, like working on one model at a time
+    const fitStage = Math.min((this.W - 24) / (x1 - x0), (bot - top) / (y1 - y0)) * 0.92;
+    const ns = Math.max(this.fitS, Math.min(fitStage, this.maxS()));
     const ntx = this.W / 2 - ((x0 + x1) / 2 - b.x) * ns;
     const nty = (top + bot) / 2 - ((y0 + y1) / 2 - b.y) * ns;
     this.userMoved = true;
@@ -451,7 +486,7 @@ export class GameController {
   }
 
   private maxS() {
-    return Math.max(this.fitS * 6, 3.5);
+    return Math.max(this.fitS * 8, 5);
   }
 
   private clampCam() {
@@ -921,6 +956,13 @@ function trayOrder(parts: Part[], seedStr: string): Part[] {
   const a = parts.map((p) => ({ p, k: p.def.phase * 1000 + p.def.x + p.def.y + rand() * 7 }));
   a.sort((x, y) => x.k - y.k);
   return a.map((x) => x.p);
+}
+
+/** Stable pseudo-random number for shuffling the tray. */
+function mix(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
 }
 
 function drawArrow(g: CanvasRenderingContext2D, x: number, y: number) {

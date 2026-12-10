@@ -35,6 +35,9 @@ export interface Sprite {
   mask: Uint8Array; // 1 where the object itself is opaque (no shadow)
   cx: number; // centre of opaque pixels (sprite space)
   cy: number;
+  /** primitive index per pixel (-1 = none) and face id, used to cut objects into component pieces */
+  pid?: Int16Array;
+  fid?: Int8Array;
 }
 
 // ---------- ray / primitive intersection -------------------------------------
@@ -622,6 +625,8 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
 
   g.putImageData(img, 0, 0);
   return {
+    pid,
+    fid,
     canvas,
     ox: x0,
     oy: y0,

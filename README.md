@@ -1,6 +1,6 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played in **stages of 5 pieces**, like small levels inside the level. The current stage's pieces show as black outlines on the land, and you drag each piece onto its outline to build the diorama up.
+An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played **one object at a time**, like small levels inside the level. The camera zooms in on the next object, which appears as a solid black shape, and you fill it in with its pieces in any order: wall faces, roof slopes, the front door and windows, a trunk, a crown. Small things (a bench and a lamp, two trees) and stretches of ground are grouped up to about five pieces per stage.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
@@ -64,9 +64,9 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 ## How to play
 
-- Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale, so you can match it to its black outline, and it snaps in when you let go. A wrong drop is forgiven: the piece flies back to the tray.
+- Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale, so you can match it to the black shape, and it snaps in when you let go. The tray shows five pieces across. A wrong drop is forgiven: the piece flies back to the tray.
 - You can also tap a piece in the tray, then tap the spot where it belongs.
-- Stages follow a natural order: groundwork first (roads, paths, fields, paving), then structures (walls before roofs, trunks before crowns), then the finishing touches. Each stage groups pieces that are near each other, and the camera glides to the next stage when one is finished.
+- Stages follow a natural order: groundwork first (roads, paths, fields, paving), then buildings and trees, then the finishing touches. When a stage is done, the camera glides to the next one. You can pinch out at any time to see the whole map.
 - When every piece of an object is in place, it pops into place with a little flash.
 - **Camera:** pinch to zoom, drag with one finger to pan (with a gentle fling), and use the frame button to switch between the whole map and a close-up. The page itself never scrolls.
 - Use **Undo** to remove the last piece and **Hint** (unlimited) to make the selected piece's outline pulse, with an arrow above it.
@@ -102,7 +102,7 @@ src/
 
 Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. *Built* surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) start as natural ground. They are cut automatically into ground pieces of 3–7 tiles, each with its own shape.
 
-Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts, and every part is a piece. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
+Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At load time, large parts are cut further into their visible components, one per face or primitive (`src/game/split.ts`), and slivers merge into their neighbours. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
 
 ```ts
 // src/game/levels/world1.ts

@@ -1,5 +1,6 @@
 import { modelBounds, projX, projY, type Sprite } from '../engine/raster';
 import { getSprite } from '../engine/sprites';
+import { splitSprite } from './split';
 import { terrainModel, waterTiles } from './terrain';
 import type { LevelDef, PieceDef } from './types';
 
@@ -19,6 +20,8 @@ export interface Part {
   obj: number; // index into Scene.specs
   def: PieceDef;
   kind: string;
+  /** display name (the part's name, plus which side of it this piece is) */
+  name: string;
   canvas: HTMLCanvasElement;
   x: number;
   y: number;
@@ -28,6 +31,8 @@ export interface Part {
   /** Centre of the part's opaque pixels, local to (x, y). */
   cx: number;
   cy: number;
+  /** Bounds of the opaque pixels, local to (x, y). */
+  box: Rect;
 }
 
 /** One object of the level (a house, a tree, a car…) made of several parts. */
@@ -139,7 +144,7 @@ export class Scene {
     let sx = 0;
     let sy = 0;
     let n = 0;
-    const parts: Part[] = spec.pieces.map((def) => {
+    const parts: Part[] = spec.pieces.flatMap((def) => {
       const s = this.sprite(def);
       const x = Math.round(projX(def.x, def.y)) + s.ox;
       const y = Math.round(projY(def.x, def.y, def.z)) + s.oy;
@@ -147,12 +152,21 @@ export class Scene {
       y0 = Math.min(y0, y);
       x1 = Math.max(x1, x + s.w);
       y1 = Math.max(y1, y + s.h);
-      sx += x + s.cx;
-      sy += y + s.cy;
-      n++;
-      const part: Part = { id: def.id, obj: i, def, kind: def.kind, canvas: s.canvas, x, y, w: s.w, h: s.h, mask: s.mask, cx: s.cx, cy: s.cy };
-      this.partIndex.set(part.id, part);
-      return part;
+      // big parts are cut into their visible components (faces of walls, roof slopes, panels…)
+      let total = 0;
+      for (let i = 0; i < s.mask.length; i++) total += s.mask[i];
+      const maxN = def.ground ? 1 : Math.max(1, Math.min(6, Math.round(total / 240)));
+      const regions = splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)));
+      return regions.map((r, k) => {
+        sx += x + r.cx;
+        sy += y + r.cy;
+        n++;
+        const id = k === 0 ? def.id : `${def.id}#${k}`;
+        const name = regions.length > 1 ? `${def.name} (${r.label})` : def.name;
+        const part: Part = { id, obj: i, def, kind: k === 0 ? def.kind : `${def.kind}#${k}`, name, canvas: r.canvas, x, y, w: s.w, h: s.h, mask: r.mask, cx: r.cx, cy: r.cy, box: maskBox(r.mask, s.w, s.h) };
+        this.partIndex.set(part.id, part);
+        return part;
+      });
     });
     const o: SceneObject = {
       index: i,
@@ -260,4 +274,20 @@ export class Scene {
       }
     }
   }
+}
+
+function maskBox(m: Uint8Array, w: number, h: number): Rect {
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (m[y * w + x]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  return x1 < 0 ? { x: 0, y: 0, w, h } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }

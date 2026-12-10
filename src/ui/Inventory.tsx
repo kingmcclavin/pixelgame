@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { GameController, InvItem } from '../game/controller';
 
-const BOX = 60;
+const BOX = 48;
 
 const PieceIcon = memo(function PieceIcon({ ctrl, item }: { ctrl: GameController; item: InvItem }) {
   const ref = useRef<HTMLCanvasElement>(null);
