@@ -14,18 +14,8 @@ c.style.width = c.width * zoom + 'px';
 c.style.imageRendering = 'pixelated';
 const g = c.getContext('2d')!;
 g.translate(-sc.bounds.x, -sc.bounds.y);
-const n = Math.round(lv.pieces.length * frac);
-// emulate gameplay order: phases then deps
-const placed = new Set<string>();
-const order: string[] = [];
-while (order.length < lv.pieces.length) {
-  const minPhase = Math.min(...lv.pieces.filter((p) => !placed.has(p.id)).map((p) => p.phase));
-  const avail = lv.pieces.filter((p) => !placed.has(p.id) && p.phase === minPhase && p.deps.every((d) => placed.has(d)));
-  if (!avail.length) { console.error('STUCK'); break; }
-  for (const p of avail) { placed.add(p.id); order.push(p.id); }
-}
-const pl = new Set(order.slice(0, n));
-const avail = new Set(lv.pieces.filter((p) => !pl.has(p.id) && p.deps.every((d) => pl.has(d))).map((p) => p.id));
-sc.draw(g, { placed: pl, available: avail, ghosts: true, anims: new Map(), now: 0 });
-const kinds = new Set(lv.pieces.map((p) => p.kind));
-console.log(id, 'ms', Math.round(performance.now() - t0), 'pieces', lv.pieces.length, 'kinds', kinds.size, 'size', sc.bounds.w, sc.bounds.h);
+const shards = sc.allShards();
+const n = Math.round(shards.length * frac);
+const pl = new Set(shards.filter((_, i) => (i * 7919) % shards.length < n).map((p) => p.id));
+sc.draw(g, { placed: frac >= 1 ? 'all' : pl, anims: new Map(), now: 0, seams: params.has('seams') });
+console.log(id, 'ms', Math.round(performance.now() - t0), 'pieces', lv.pieces.length, 'objects', sc.count, 'shards', shards.length, 'size', sc.bounds.w, sc.bounds.h);

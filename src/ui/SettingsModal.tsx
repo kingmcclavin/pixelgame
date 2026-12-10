@@ -59,10 +59,10 @@ export function SettingsModal() {
           </div>
           <div className="settings-row">
             <span>
-              👻 Piece outlines
-              <small>Show where pieces can go</small>
+              🧩 Piece outlines
+              <small>Show the cuts inside dark shapes (easier)</small>
             </span>
-            <Toggle on={st.guides} label="Piece outlines" onChange={(v) => setSettings({ guides: v })} />
+            <Toggle on={st.seams} label="Piece outlines" onChange={(v) => setSettings({ seams: v })} />
           </div>
           <div className="settings-row">
             <span>

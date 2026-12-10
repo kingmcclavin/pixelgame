@@ -1,6 +1,6 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. You rebuild 20 small worlds piece by piece. Lay the groundwork first, then raise the structures (foundations, walls, roofs, trunks, foliage), then add the finishing touches.
+An isometric pixel-art jigsaw puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 small worlds starts as solid black silhouettes. Every house, tree, car and road is broken into irregular shards that sit mixed together in the tray. Work out where each shard belongs from its shape, then drag it into place until the whole scene is rebuilt in colour.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
@@ -64,11 +64,13 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 ## How to play
 
-- Tap a piece in the tray, then tap its glowing outline in the scene. You can also drag a piece straight onto the scene; it snaps when it is close.
-- Wrong placements are forgiven: the piece flies back to the tray.
-- Use **Undo** to remove the last piece, **Hint** to see where a piece goes (unlimited), and **Fit** to re-centre the camera.
+- Drag a shard up from the tray and drop it where it fits inside a dark silhouette. It snaps in when it's in the right spot. The dragged shard is shown at the scene's own scale, so you can compare its shape with the silhouette.
+- You can also tap a shard in the tray, then tap the exact spot where it belongs.
+- When every shard of an object is in place, the object flashes and comes to life.
+- Wrong placements are forgiven: the shard flies back to the tray.
+- Use **Undo** to remove the last shard, **Hint** to see where the selected shard goes (unlimited), and the **zoom** button to switch between the close-up and the whole diorama.
 - Pinch or scroll to zoom, and drag to pan.
-- Settings cover music and sound effect volume, mute, haptics, placement guides, and a "free play" option that unlocks every level.
+- Settings cover music and sound effect volume, mute, haptics, **piece outlines** (shows the cuts inside the silhouettes for an easier game), and a "free play" option that unlocks every level.
 
 ## Project layout
 
@@ -76,6 +78,7 @@ New versions are picked up automatically: the app shell updates in the backgroun
 src/
   engine/        procedural pixel-art renderer
     raster.ts      ray-cast isometric rasterizer (z-buffer, lighting, outlines, shadows)
+    shatter.ts     cuts an object's sprite into irregular jigsaw shards
     materials.ts   colour ramps + surface patterns (brick, shingles, leaves, water…)
     shapes.ts      primitive helpers: box, cyl, cone, sphere, gable, hip…
     sprites.ts     sprite / ghost / glow caches
@@ -84,7 +87,7 @@ src/
     terrain.ts     ASCII terrain → ground tiles
     prefabs/       reusable multi-piece objects (house, tree, boat, car…)
     levels/        world1..world4 level definitions + world metadata
-    scene.ts       scene composition and drawing
+    scene.ts       objects, silhouettes, shards and drawing
     controller.ts  camera, input, placement rules, undo, hints, effects
     thumbnails.ts  time-sliced preview rendering
   state/         save data (IndexedDB) + app store
@@ -95,15 +98,9 @@ src/
 
 ## Adding a level
 
-Levels are plain data built with `LevelBuilder`. Each prefab (`house`, `tree`, `boat`…) adds several pieces: a house adds a foundation, walls, a roof, a door and windows. Every piece has a **phase**:
+Levels are plain data built with `LevelBuilder`. Each prefab (`house`, `tree`, `boat`…) adds one object to the scene, built from a few 3D parts: a house has a foundation, walls, a roof, a door and windows. At load time each object's finished sprite is cut into jigsaw shards automatically. Larger objects get more shards, and identical objects produce identical shards, which stack in the tray and fit either spot.
 
-| Phase | Meaning |
-| --- | --- |
-| 0 | Groundwork |
-| 1 | Structures |
-| 2 | Details |
-
-Pieces also have **dependencies** inside their object, so a roof can only go on once the walls are up. Pieces with the same `kind` are interchangeable in the tray.
+`b.phase()` calls are kept in the level files for organisation (groundwork, structures, details). In play, every shard is available from the start.
 
 ```ts
 // src/game/levels/world1.ts
@@ -114,7 +111,7 @@ function myCottage() {
     'ggxxgg',
     'ggxggg',
   ]);
-  b.phase(0);                                   // groundwork
+  b.phase(0);                                   // groundwork (organisation only)
   groundPatch(b, 2, 3, 1, 1, 'Garden path', M('cobble', 'cobble'));
   b.phase(1);                                   // structures
   house(b, 2, 1, { w: 2, d: 2, roof: 'roofRed' });

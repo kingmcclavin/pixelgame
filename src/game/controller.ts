@@ -1,12 +1,11 @@
-import { Scene, DROP_MS } from './scene';
-import type { LevelDef, PieceDef } from './types';
-import { hash2 } from '../engine/noise';
+import { Scene, DROP_MS, POP_MS, type Shard } from './scene';
+import type { LevelDef } from './types';
+import { hash2, rng } from '../engine/noise';
 
 export interface InvItem {
   kind: string;
-  name: string;
   count: number;
-  sample: PieceDef;
+  sample: Shard;
 }
 
 export interface ControllerHooks {
@@ -43,7 +42,7 @@ interface Drag {
   el?: HTMLCanvasElement;
   itemEl: HTMLElement;
   scale: number;
-  target: PieceDef | null;
+  target: Shard | null;
 }
 
 const LIFT = 70; // px the dragged piece floats above the finger
@@ -52,12 +51,14 @@ export class GameController {
   readonly scene: Scene;
   readonly placed = new Set<string>();
   history: string[] = [];
-  available = new Set<string>();
   inventory: InvItem[] = [];
   selected: string | null = null;
-  phase = 0;
   complete = false;
   readonly total: number;
+  readonly shards: Shard[];
+  /** Tray order: objects shuffled, shards of one object kept together. */
+  private trayOrder: Shard[];
+  objectsDone = 0;
   view: boolean;
 
   private canvas: HTMLCanvasElement;
@@ -73,6 +74,7 @@ export class GameController {
   tx = 0;
   ty = 0;
   private fitS = 1;
+  private userMoved = false;
   insets = { top: 70, bottom: 150 };
   private anims = new Map<string, number>();
   private particles: Particle[] = [];
@@ -102,12 +104,14 @@ export class GameController {
     view = false,
   ) {
     this.scene = new Scene(level);
-    this.total = level.pieces.length;
+    this.shards = this.scene.allShards();
+    this.total = this.shards.length;
+    this.trayOrder = trayOrder(this.scene, level.id);
     this.view = view;
-    const valid = new Set(level.pieces.map((p) => p.id));
+    const valid = new Set(this.shards.map((p) => p.id));
     if (view) {
-      for (const p of level.pieces) this.placed.add(p.id);
-      this.history = level.pieces.map((p) => p.id);
+      for (const p of this.shards) this.placed.add(p.id);
+      this.history = this.shards.map((p) => p.id);
     } else {
       for (const id of initial) {
         if (!valid.has(id)) continue;
@@ -129,7 +133,7 @@ export class GameController {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(container);
     this.resize();
-    this.fit(false);
+    this.home(false);
     this.loop = this.loop.bind(this);
     this.raf = requestAnimationFrame(this.loop);
   }
@@ -145,26 +149,19 @@ export class GameController {
 
   // ------------------------------------------------------------ state -------
   private recompute(notify = true) {
-    const unplaced = this.level.pieces.filter((p) => !this.placed.has(p.id));
-    const oldPhase = this.phase;
-    this.phase = unplaced.length ? Math.min(...unplaced.map((p) => p.phase)) : Infinity;
-    this.available = new Set(unplaced.filter((p) => p.phase === this.phase && p.deps.every((d) => this.placed.has(d))).map((p) => p.id));
     const map = new Map<string, InvItem>();
-    for (const p of this.level.pieces) {
-      if (!this.available.has(p.id)) continue;
+    for (const p of this.trayOrder) {
+      if (this.placed.has(p.id)) continue;
       const it = map.get(p.kind);
       if (it) it.count++;
-      else map.set(p.kind, { kind: p.kind, name: p.name, count: 1, sample: p });
+      else map.set(p.kind, { kind: p.kind, count: 1, sample: p });
     }
     this.inventory = [...map.values()];
     if (this.selected && !map.has(this.selected)) this.selected = null;
+    this.objectsDone = 0;
+    for (let i = 0; i < this.scene.count; i++) if (this.scene.isDone(this.scene.obj(i), this.placed)) this.objectsDone++;
     this.cacheDirty = true;
     this.dirty = true;
-    if (notify && this.phase > oldPhase && this.phase !== Infinity) {
-      this.hooks.sound('phase');
-      const maxPhase = Math.max(...this.level.pieces.map((p) => p.phase));
-      this.hooks.onToast(this.phase === maxPhase ? 'Finishing touches unlocked!' : 'Groundwork done – start building!');
-    }
     if (notify) this.hooks.onChange();
   }
 
@@ -185,17 +182,30 @@ export class GameController {
     this.hooks.onChange();
   }
 
+  /** Empty spots a shard of this kind can fill. */
   slotsOf(kind: string) {
-    return this.level.pieces.filter((p) => p.kind === kind && this.available.has(p.id));
+    return this.shards.filter((p) => p.kind === kind && !this.placed.has(p.id));
   }
 
-  private place(p: PieceDef) {
+  private place(p: Shard) {
     this.placed.add(p.id);
     this.history.push(p.id);
-    this.anims.set(p.id, performance.now());
+    const now = performance.now();
+    this.anims.set(p.id, now);
     const [cx, cy] = this.scene.center(p);
-    this.burst(cx, cy, 10, 'spark');
-    this.burst(cx, cy + this.scene.sprite(p).h * 0.35, 6, 'dust');
+    this.burst(cx, cy, 8, 'spark');
+    const o = this.scene.obj(p.obj);
+    if (this.scene.isDone(o, this.placed)) {
+      // whole object rebuilt: flash, sparkle and chime
+      this.anims.set('o' + o.group, now + DROP_MS * 0.6);
+      setTimeout(() => {
+        if (this.destroyed) return;
+        this.burst(o.x + o.cx, o.y + o.cy, 22, 'spark');
+        this.burst(o.x + o.cx, o.y + o.h - 2, 10, 'dust');
+        this.hooks.sound('phase');
+        this.hooks.haptic('medium');
+      }, DROP_MS * 0.6);
+    }
     this.hooks.sound('place');
     this.hooks.haptic('light');
     this.hint = null;
@@ -214,7 +224,8 @@ export class GameController {
     if (!id) return;
     this.placed.delete(id);
     this.anims.delete(id);
-    const p = this.scene.byId.get(id)!;
+    const p = this.scene.shard(id)!;
+    this.anims.delete('o' + this.scene.obj(p.obj).group);
     const [cx, cy] = this.scene.center(p);
     this.burst(cx, cy, 6, 'dust');
     this.hooks.sound('undo');
@@ -264,7 +275,7 @@ export class GameController {
         });
       }
       this.hooks.onComplete();
-    }, DROP_MS + 250);
+    }, DROP_MS + POP_MS);
   }
 
   // ----------------------------------------------------------- camera -------
@@ -279,7 +290,7 @@ export class GameController {
     this.canvas.style.height = r.height + 'px';
     const old = this.fitS;
     this.fitS = this.computeFit()[0];
-    if (old !== this.fitS) this.fit(false);
+    if (old !== this.fitS) this.relayout();
     this.dirty = true;
   }
 
@@ -287,7 +298,36 @@ export class GameController {
     if (top === this.insets.top && bottom === this.insets.bottom) return;
     this.insets = { top, bottom };
     this.fitS = this.computeFit()[0];
-    this.fit(mode === 'animate');
+    if (mode === 'animate') this.fit(true);
+    else this.relayout();
+  }
+
+  /** Fit button: whole diorama, or back to the close-up view. */
+  toggleFit() {
+    if (Math.abs(this.s - this.fitS) < this.fitS * 0.05) {
+      this.userMoved = false;
+      this.home(true);
+    } else this.fit(true);
+  }
+
+  /** Re-apply the starting view until the player moves the camera themselves. */
+  private relayout() {
+    if (this.userMoved) {
+      this.clampCam();
+      this.dirty = true;
+    } else this.home(false);
+  }
+
+  /**
+   * Starting view: zoomed in so pieces are big enough to match by shape
+   * (the whole diorama is one tap away with the Fit button).
+   */
+  home(animate: boolean) {
+    if (this.view || this.complete) return this.fit(animate);
+    const b = this.scene.bounds;
+    const ah = Math.max(100, this.H - this.insets.top - this.insets.bottom - 16);
+    const k = Math.max(1, Math.min(2.4, ah / b.h / this.fitS));
+    this.fit(animate, k);
   }
 
   private computeFit(k = 1): [number, number, number] {
@@ -301,6 +341,7 @@ export class GameController {
   }
 
   fit(animate: boolean, k = 1) {
+    if (k === 1) this.userMoved = true;
     const [s, tx, ty] = this.computeFit(k);
     if (animate) this.camAnim = { from: [this.s, this.tx, this.ty], to: [s, tx, ty], t0: performance.now(), dur: 900 };
     else {
@@ -311,11 +352,12 @@ export class GameController {
     this.dirty = true;
   }
 
-  private ensureVisible(p: PieceDef) {
+  private ensureVisible(p: Shard) {
     const [cx, cy] = this.scene.center(p);
     const [sx, sy] = this.worldToScreen(cx, cy);
     const pad = 60;
     if (sx > pad && sx < this.W - pad && sy > this.insets.top + pad && sy < this.H - this.insets.bottom - pad) return;
+    this.userMoved = true;
     const ntx = this.tx + (this.W / 2 - sx);
     const nty = this.ty + ((this.insets.top + this.H - this.insets.bottom) / 2 - sy);
     this.camAnim = { from: [this.s, this.tx, this.ty], to: [this.s, ntx, nty], t0: performance.now(), dur: 450 };
@@ -390,6 +432,7 @@ export class GameController {
     if (this.gesture.mode === 'pan' && this.pointers.size === 1) {
       if (!this.gesture.moved && Math.hypot(e.clientX - this.gesture.downX, e.clientY - this.gesture.downY) > 7) this.gesture.moved = true;
       if (this.gesture.moved) {
+        this.userMoved = true;
         this.tx += dx;
         this.ty += dy;
         this.clampCam();
@@ -399,6 +442,7 @@ export class GameController {
       const [a, b] = [...this.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       const mid: [number, number] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      this.userMoved = true;
       if (this.gesture.lastDist > 0) this.zoomBy(d / this.gesture.lastDist, mid[0], mid[1]);
       this.tx += mid[0] - this.gesture.lastMid[0];
       this.ty += mid[1] - this.gesture.lastMid[1];
@@ -426,6 +470,7 @@ export class GameController {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    this.userMoved = true;
     const r = this.canvas.getBoundingClientRect();
     this.zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
   };
@@ -451,50 +496,35 @@ export class GameController {
     window.removeEventListener('pointercancel', this.onDragCancel);
   }
 
-  /** Tap on the scene: places the selected piece if aimed at a matching slot. */
+  /** Tap on the scene: places the selected shard if tapped inside its exact spot. */
   private tap(sx: number, sy: number) {
     if (this.view || this.complete) return;
     const [wx, wy] = this.screenToWorld(sx, sy);
-    const tol = 16 / this.s + 2;
+    const tol = Math.min(3, 6 / this.s);
     if (this.selected) {
-      const hit = this.bestSlotAtPoint(this.selected, wx, wy, tol);
+      const hit = this.slotsOf(this.selected).find((p) => this.scene.distanceTo(p, wx, wy, tol) <= tol);
       if (hit) {
         this.place(hit);
         return;
       }
-      // tapped another (non-matching) empty slot: gentle "not here" feedback
-      const other = this.level.pieces.find((p) => this.available.has(p.id) && p.kind !== this.selected && this.scene.distanceTo(p, wx, wy, 2) === 0);
-      if (other) this.wrong();
-    } else if (this.level.pieces.some((p) => this.available.has(p.id) && this.scene.distanceTo(p, wx, wy, 2) === 0)) {
-      this.hooks.onToast('Pick a matching piece from the tray below');
+      if (this.emptyAt(wx, wy)) this.wrong();
+    } else if (this.emptyAt(wx, wy)) {
+      this.hooks.onToast('Drag a piece from the tray into the dark shape');
     }
   }
 
-  private bestSlotAtPoint(kind: string, wx: number, wy: number, tol: number): PieceDef | null {
-    let best: PieceDef | null = null;
-    let bd = Infinity;
-    for (const p of this.slotsOf(kind)) {
-      const d = this.scene.distanceTo(p, wx, wy, tol);
-      if (d > tol) continue;
-      const cd = dist2(this.scene.center(p), wx, wy);
-      const score = d * 1000 + cd;
-      if (score < bd) {
-        bd = score;
-        best = p;
-      }
-    }
-    return best;
+  /** Is there an unfilled part of a silhouette under this world point? */
+  private emptyAt(wx: number, wy: number) {
+    return this.shards.some((p) => !this.placed.has(p.id) && this.scene.distanceTo(p, wx, wy, 0) === 0);
   }
 
-  /** Target for a dragged piece whose visual centre is at (wx, wy). */
-  private dropTarget(kind: string, wx: number, wy: number): PieceDef | null {
-    let best: PieceDef | null = null;
+  /** Target for a dragged shard whose top-left is at world (wx, wy). */
+  private dropTarget(kind: string, wx: number, wy: number): Shard | null {
+    let best: Shard | null = null;
     let bd = Infinity;
+    const thr = Math.max(3.5, Math.min(10, 22 / this.s));
     for (const p of this.slotsOf(kind)) {
-      const s = this.scene.sprite(p);
-      const [cx, cy] = this.scene.center(p);
-      const d = Math.hypot(cx - wx, cy - wy);
-      const thr = Math.max(9, 0.42 * Math.max(s.w, s.h)) + 14 / this.s;
+      const d = Math.hypot(p.x - wx, p.y - wy);
       if (d < thr && d < bd) {
         bd = d;
         best = p;
@@ -544,13 +574,14 @@ export class GameController {
     this.selected = d.kind;
     const sample = this.inventory.find((i) => i.kind === d.kind)?.sample;
     if (!sample) return;
-    const spr = this.scene.sprite(sample);
+    const spr = sample;
     const el = document.createElement('canvas');
     el.width = spr.w;
     el.height = spr.h;
     el.getContext('2d')!.drawImage(spr.canvas, 0, 0);
     el.className = 'drag-ghost';
-    const scale = Math.max(this.s, 34 / Math.max(spr.w, spr.h), 1.2);
+    // true scene scale, so the shape can be matched against the silhouette
+    const scale = this.s;
     d.scale = scale;
     el.style.width = spr.w * scale + 'px';
     el.style.height = spr.h * scale + 'px';
@@ -573,13 +604,13 @@ export class GameController {
     if (!d.el) return;
     const sample = this.inventory.find((i) => i.kind === d.kind)?.sample;
     if (!sample) return;
-    const spr = this.scene.sprite(sample);
+    const spr = sample;
     const [gx, gy] = this.ghostCenterScreen();
     const left = gx - spr.cx * d.scale;
     const top = gy - spr.cy * d.scale;
     d.el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     const r = this.canvas.getBoundingClientRect();
-    const [wx, wy] = this.screenToWorld(gx - r.left, gy - r.top);
+    const [wx, wy] = this.screenToWorld(left - r.left, top - r.top);
     const t = this.dropTarget(d.kind, wx, wy);
     if (t !== d.target) {
       d.target = t;
@@ -679,7 +710,7 @@ export class GameController {
       this.dirty = true;
     }
     for (const [id, t0] of this.anims) {
-      if (now - t0 > DROP_MS) this.anims.delete(id);
+      if (now - t0 > (id[0] === 'o' ? POP_MS : DROP_MS)) this.anims.delete(id);
       this.cacheDirty = true;
     }
     if (this.particles.length) {
@@ -693,7 +724,7 @@ export class GameController {
       this.particles = this.particles.filter((p) => p.life < p.max);
       this.dirty = true;
     }
-    const pulsing = (this.selected && this.hooks.guides()) || this.hint || this.drag?.active;
+    const pulsing = this.hint || this.drag?.active;
     const glintTick = this.scene.water.length > 0 && now - this.lastGlint > 120;
     if (pulsing || glintTick) this.dirty = true;
     if (glintTick) this.lastGlint = now;
@@ -713,7 +744,7 @@ export class GameController {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, b.w, b.h);
     g.setTransform(1, 0, 0, 1, -b.x, -b.y);
-    this.scene.draw(g, { placed: this.placed, available: this.available, ghosts: this.hooks.guides() && !this.view, anims: this.anims, now });
+    this.scene.draw(g, { placed: this.placed, anims: this.anims, now, seams: this.hooks.guides() && !this.view });
     this.cacheDirty = false;
   }
 
@@ -743,37 +774,26 @@ export class GameController {
         g.fillRect(Math.round(sx), Math.round(sy), ph < 0.3 ? 2 : 3, 1);
       }
     }
-    // target highlights
+    // highlights
     const pulse = 0.55 + 0.45 * Math.sin(now / 180);
-    if (this.hooks.guides() && this.selected && !this.drag?.target) {
-      g.globalAlpha = 0.35 + pulse * 0.5;
-      for (const p of this.slotsOf(this.selected)) {
-        const gl = this.scene.glow(p);
-        const [x, y] = this.scene.origin(p);
-        g.drawImage(gl.canvas, x - gl.pad, y - gl.pad);
-      }
-      g.globalAlpha = 1;
-    }
     if (this.drag?.target) {
       const p = this.drag.target;
       const gl = this.scene.glow(p);
-      const [x, y] = this.scene.origin(p);
-      g.globalAlpha = 0.8 + pulse * 0.2;
-      g.drawImage(gl.canvas, x - gl.pad, y - gl.pad);
-      g.globalAlpha = 0.45;
-      g.drawImage(this.scene.sprite(p).canvas, x, y);
+      g.globalAlpha = 0.5 + pulse * 0.3;
+      g.drawImage(gl.canvas, p.x - gl.pad, p.y - gl.pad);
       g.globalAlpha = 1;
     }
     if (this.hint) {
-      const p = this.scene.byId.get(this.hint.id)!;
+      const p = this.scene.shard(this.hint.id)!;
       const gl = this.scene.glow(p);
-      const [x, y] = this.scene.origin(p);
       g.globalAlpha = 0.6 + pulse * 0.4;
-      g.drawImage(gl.canvas, x - gl.pad, y - gl.pad);
+      g.drawImage(gl.canvas, p.x - gl.pad, p.y - gl.pad);
+      g.globalAlpha = 0.35 + pulse * 0.25;
+      g.drawImage(p.canvas, p.x, p.y);
       g.globalAlpha = 1;
       // bouncing arrow
       const [cx] = this.scene.center(p);
-      const ay = y - 10 - Math.abs(Math.sin(now / 160)) * 6;
+      const ay = p.y - 6 - Math.abs(Math.sin(now / 160)) * 6;
       drawArrow(g, Math.round(cx), Math.round(ay));
     }
     for (const p of this.particles) {
@@ -796,6 +816,22 @@ export class GameController {
   snapshot(): HTMLCanvasElement {
     return this.cache;
   }
+}
+
+/** Deterministic tray order: objects shuffled, each object's shards together but shuffled. */
+function trayOrder(scene: Scene, seedStr: string): Shard[] {
+  let seed = 7;
+  for (const ch of seedStr) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const rand = rng(seed);
+  const shuffle = <T,>(a: T[]) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const objs = shuffle([...Array(scene.count).keys()]);
+  return objs.flatMap((i) => shuffle([...scene.obj(i).shards]));
 }
 
 function dist2([x, y]: [number, number], wx: number, wy: number) {

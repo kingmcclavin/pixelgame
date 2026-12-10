@@ -15,21 +15,20 @@ function sceneFor(id: string) {
 
 /**
  * Render a level at 1× into a canvas. `placed` = ids placed (all when complete).
- * Unplaced pieces are drawn as blueprint silhouettes.
+ * Unfinished objects are drawn as dark silhouettes.
  */
 export function renderThumb(id: string, placedIds: string[] | 'all'): HTMLCanvasElement {
   const key = `${id}:${placedIds === 'all' ? 'all' : placedIds.length}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const sc = sceneFor(id);
-  const lv = sc.level;
-  const placed = new Set(placedIds === 'all' ? lv.pieces.map((p) => p.id) : placedIds);
+  const placed = placedIds === 'all' ? 'all' : new Set(placedIds);
   const c = document.createElement('canvas');
   c.width = sc.bounds.w;
   c.height = sc.bounds.h;
   const g = c.getContext('2d')!;
   g.translate(-sc.bounds.x, -sc.bounds.y);
-  sc.draw(g, { placed, available: new Set(lv.pieces.filter((p) => !placed.has(p.id)).map((p) => p.id)), ghosts: true, anims: new Map(), now: 0 });
+  sc.draw(g, { placed, anims: new Map(), now: 0 });
   cache.set(key, c);
   return c;
 }
@@ -45,11 +44,17 @@ export async function renderThumbAsync(id: string, placedIds: string[] | 'all', 
   await idle();
   if (!alive()) return null;
   const sc = sceneFor(id);
-  const placed = new Set(placedIds === 'all' ? sc.level.pieces.map((p) => p.id) : placedIds);
   let t = performance.now();
   for (const p of sc.level.pieces) {
     sc.sprite(p);
-    if (!placed.has(p.id)) sc.ghost(p);
+    if (performance.now() - t > 8) {
+      await idle();
+      if (!alive()) return null;
+      t = performance.now();
+    }
+  }
+  for (let i = 0; i < sc.count; i++) {
+    sc.obj(i);
     if (performance.now() - t > 8) {
       await idle();
       if (!alive()) return null;

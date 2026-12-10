@@ -16,7 +16,7 @@ function makeIcon(size: number, maskable: boolean): string {
   art.height = sc.bounds.h;
   const ag = art.getContext('2d')!;
   ag.translate(-sc.bounds.x, -sc.bounds.y);
-  sc.draw(ag, { placed: new Set(lv.pieces.map((p) => p.id)), available: new Set(), ghosts: false, anims: new Map(), now: 0 });
+  sc.draw(ag, { placed: 'all', anims: new Map(), now: 0 });
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;

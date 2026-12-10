@@ -34,7 +34,7 @@ export function makeGhost(s: Sprite): HTMLCanvasElement {
 }
 
 /** Glowing outline ring (2px) around a sprite, used to highlight targets. */
-export function makeGlow(s: Sprite, rgb: [number, number, number] = [255, 236, 120]): { canvas: HTMLCanvasElement; pad: number } {
+export function makeGlow(s: { w: number; h: number; mask: Uint8Array }, rgb: [number, number, number] = [255, 236, 120]): { canvas: HTMLCanvasElement; pad: number } {
   const pad = 3;
   const W = s.w + pad * 2;
   const H = s.h + pad * 2;

@@ -8,8 +8,8 @@ const PieceIcon = memo(function PieceIcon({ ctrl, item }: { ctrl: GameController
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    const s = ctrl.scene.sprite(item.sample);
-    // crop to the object's opaque pixels (drop the cast shadow)
+    const s = item.sample;
+    // crop to the shard's opaque pixels
     let x0 = s.w;
     let y0 = s.h;
     let x1 = 0;
@@ -64,7 +64,7 @@ export function Inventory({ ctrl, items, selected }: { ctrl: GameController; ite
           data-kind={it.kind}
           className={'piece' + (selected === it.kind ? ' selected' : '')}
           role="button"
-          aria-label={`${it.name}, ${it.count} left`}
+          aria-label={`Piece${it.count > 1 ? `, ${it.count} alike` : ''}`}
           onPointerDown={(e) => ctrl.trayDown(it.kind, e.nativeEvent, e.currentTarget)}
           onContextMenu={(e) => e.preventDefault()}
         >

@@ -23,7 +23,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
   const [toast, setToast] = useState<{ msg: string; id: number } | null>(null);
   const [complete, setComplete] = useState<null | { bricks: number; first: boolean }>(null);
   const [hideOverlay, setHideOverlay] = useState(false);
-  const guides = useStore((s) => s.save.settings.guides);
+  const seams = useStore((s) => s.save.settings.seams);
   const level = getLevel(levelId);
   const world = worldOf(levelId);
   const idx = levelIndex(levelId);
@@ -56,7 +56,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
           }),
         onComplete: () => {
           const firstTime = !getState().save.completed[levelId];
-          const bricks = level.pieces.length * (firstTime ? 10 : 4) + (firstTime ? 100 : 25);
+          const bricks = ctrl.total * (firstTime ? 10 : 4) + (firstTime ? 100 : 25);
           updateSave((s) => {
             const prev = s.completed[levelId];
             s.completed[levelId] = { completedAt: Date.now(), plays: (prev?.plays ?? 0) + 1, bricks: (prev?.bricks ?? 0) + bricks };
@@ -70,7 +70,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
         onToast: showToast,
         sound: (n) => sfx[n](),
         haptic,
-        guides: () => getState().save.settings.guides,
+        guides: () => getState().save.settings.seams,
       },
       initial,
       view,
@@ -78,7 +78,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
     ctrlRef.current = ctrl;
     if (import.meta.env.DEV) (window as unknown as { __ctrl: GameController }).__ctrl = ctrl;
     setVer((v) => v + 1);
-    if (!view && initial.length === 0) showToast(level.pieces.length > 25 ? 'Drag pieces onto the matching outlines' : 'Drag a piece onto its outline to begin');
+    if (!view && initial.length === 0) showToast('Drag each piece into its spot in the dark shapes');
     return () => {
       ctrl.destroy();
       ctrlRef.current = null;
@@ -110,11 +110,11 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
 
   useEffect(() => {
     ctrlRef.current?.refresh();
-  }, [guides]);
+  }, [seams]);
 
   const ctrl = ctrlRef.current;
   const pct = ctrl ? Math.round(ctrl.progress() * 100) : 0;
-  const selItem = ctrl?.inventory.find((i) => i.kind === ctrl.selected);
+  const left = ctrl ? ctrl.total - ctrl.placed.size : 0;
 
   return (
     <div className="screen game" style={{ background: `linear-gradient(${world.sky[0]}, ${world.sky[1]})` }}>
@@ -134,7 +134,7 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
         <div className="title-pill">
           <div className="t">
             <span>{level.name}</span>
-            <small>{view ? 'Finished' : `${ctrl?.placed.size ?? 0}/${level.pieces.length}`}</small>
+            <small>{view ? 'Finished' : `${ctrl?.objectsDone ?? 0}/${ctrl?.scene.count ?? 0} built`}</small>
           </div>
           <div className="bar">
             <div style={{ width: `${view ? 100 : pct}%` }} />
@@ -163,8 +163,8 @@ export function GameScreen({ levelId, view = false, fresh = false }: Props) {
             >
               <IconUndo />
             </button>
-            <div className="sel-label">{selItem && <span key={selItem.kind}>{`${selItem.name}${selItem.count > 1 ? ` ×${selItem.count}` : ''}`}</span>}</div>
-            <button className="icon-btn" aria-label="Fit view" onClick={() => ctrlRef.current?.fit(true)}>
+            <div className="sel-label">{ctrl && left > 0 && <span>{`${left} piece${left === 1 ? '' : 's'} left`}</span>}</div>
+            <button className="icon-btn" aria-label="Zoom out / in" onClick={() => ctrlRef.current?.toggleFit()}>
               <IconFit />
             </button>
             <button className="icon-btn" aria-label="Hint" onClick={() => ctrlRef.current?.showHint()}>
