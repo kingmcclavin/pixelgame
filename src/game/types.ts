@@ -18,6 +18,8 @@ export interface PieceDef {
   order: number;
   /** Visual equivalence key: identical-looking pieces stack and are interchangeable. */
   kind: string;
+  /** People: once the whole figure is built it strolls along this range (tiles). */
+  walk?: { axis: 'x' | 'y'; a: number; b: number };
 }
 
 export interface GroupDef {

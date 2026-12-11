@@ -6,6 +6,7 @@ import { primFootprint } from './footprint';
 import { makeChunks } from './chunks';
 import { groundOffset, tileMat } from './terrain';
 import { recolor, scalePrim, SCALES } from './variety';
+import { person } from './prefabs/people';
 
 export interface LevelOpts {
   /** Per-level names for surface families (e.g. lawn → 'Fairway'). */
@@ -88,6 +89,7 @@ export interface AddOpts {
   kind?: string;
   model?: Partial<Model>;
   phase?: number;
+  walk?: PieceDef['walk'];
 }
 
 function hashStr(s: string): string {
@@ -194,6 +196,7 @@ export class LevelBuilder {
       group,
       order,
       kind,
+      ...(o.walk ? { walk: o.walk } : {}),
     });
     if (!o.ground) {
       const f = primFootprint(o.prims);
@@ -295,7 +298,48 @@ export class LevelBuilder {
     }
   }
 
+  /**
+   * Scatter people over open, walkable spots (paths and squares first), each
+   * with a little stretch of free ground to stroll along once built.
+   */
+  private populate() {
+    const WALK = 'pcakdhnfFgGsbx';
+    const PAVED = 'pcakdhn';
+    const foots = [...this.groupFoot.values()];
+    const free = (x: number, y: number, z: number) =>
+      x >= 0 && y >= 0 && x < this.w && y < this.h && WALK.includes(this.tile(x, y)) && Math.abs(this.height(x + 0.5, y + 0.5) - z) < 0.01 && !foots.some((g) => x + 1 > g.x0 - 0.1 && x < g.x1 + 0.1 && y + 1 > g.y0 - 0.1 && y < g.y1 + 0.1);
+    const cands: { x: number; y: number; s: number }[] = [];
+    for (let y = 1; y < this.h - 1; y++)
+      for (let x = 1; x < this.w - 1; x++) if (free(x, y, this.height(x + 0.5, y + 0.5))) cands.push({ x, y, s: (PAVED.includes(this.tile(x, y)) ? 2 : 0) + this.rand() * 1.5 });
+    cands.sort((a, b) => b.s - a.s);
+    const want = Math.max(4, Math.min(12, Math.round((this.w * this.h) / 55)));
+    const ph = this.ph;
+    this.ph = Math.max(0, ...this.pieces.map((p) => p.phase));
+    const spots: { x: number; y: number }[] = [];
+    for (const c of cands) {
+      if (spots.length >= want) break;
+      if (spots.some((s) => Math.max(Math.abs(s.x - c.x), Math.abs(s.y - c.y)) < 3)) continue;
+      spots.push(c);
+      const z = this.height(c.x + 0.5, c.y + 0.5);
+      const run = (dx: number, dy: number) => {
+        let k = 0;
+        while (k < 2 && free(c.x + dx * (k + 1), c.y + dy * (k + 1), z)) k++;
+        return k;
+      };
+      const rx = [run(-1, 0), run(1, 0)];
+      const ry = [run(0, -1), run(0, 1)];
+      const axis = rx[0] + rx[1] >= ry[0] + ry[1] ? 'x' : 'y';
+      const [a, b] = axis === 'x' ? rx : ry;
+      const walk = a + b ? { axis, a: -a, b } as const : { axis, a: -0.25, b: 0.25 } as const;
+      person(this, c.x, c.y, spots.length, walk);
+      // people take up their spot so the next one keeps its distance from them
+      foots.push({ id: -1, x0: c.x + 0.3, y0: c.y + 0.3, x1: c.x + 0.7, y1: c.y + 0.7 });
+    }
+    this.ph = ph;
+  }
+
   build(): LevelDef {
+    this.populate();
     this.addSurfacePieces();
     this.varyRepeats();
     const groups = [...this.groupFoot.values()];

@@ -46,7 +46,10 @@ interface Drag {
   warm: number;
 }
 
-const STAGE = 5; // pieces per stage of small things
+const STAGE = 5; // pieces in the safety-net stage
+const STAGE_OBJS = 3; // things to build per stage
+const STAGE_MAX = 6; // …or more when they are tiny
+const STAGE_PIECES = 45; // rough piece budget per stage
 const LIFT = 70; // px the dragged piece floats above the finger
 
 export class GameController {
@@ -107,6 +110,10 @@ export class GameController {
   private hint: { id: string; until: number } | null = null;
   private camAnim: { from: [number, number, number]; to: [number, number, number]; t0: number; dur: number } | null = null;
   private lastGlint = 0;
+  private lastWalk = 0;
+  /** objects that are people (they stroll about once built) */
+  private walkers: number[] = [];
+  private live = new Set<number>();
   private destroyed = false;
   private ro: ResizeObserver;
 
@@ -119,6 +126,7 @@ export class GameController {
   ) {
     this.scene = new Scene(level);
     this.parts = this.scene.allParts();
+    for (let i = 0; i < this.scene.count; i++) if (this.scene.obj(i).walk) this.walkers.push(i);
     this.total = this.parts.length;
     for (const p of this.parts) {
       const l = this.defParts.get(p.def.id);
@@ -239,24 +247,29 @@ export class GameController {
     const first = objs[0];
     const pick = [first];
     let n = first.parts.length;
-    if (n < 4) {
-      const near = objs
-        .slice(1)
-        .filter((o) => o.ground === first.ground && o.parts.length < 4)
-        .map((o) => ({ o, d: Math.hypot(o.c[0] - first.c[0], (o.c[1] - first.c[1]) * 2) }))
-        .filter((x) => x.d < (first.ground ? 260 : 150))
-        .sort((a, b) => a.d - b.d);
-      for (const { o } of near) {
-        if (n >= STAGE) break;
-        pick.push(o);
-        n += o.parts.length;
-      }
+    // a few more things to find, from anywhere on the map: their black shapes
+    // are scattered about, so you look around for where each piece goes
+    const budget = Math.max(STAGE_PIECES, n + 10);
+    const rest = objs
+      .slice(1)
+      .map((o) => ({ o, r: mix(`${this.stageNo}|${o.i}`) }))
+      .sort((a, b) => a.r - b.r);
+    for (const { o } of rest) {
+      if (pick.length >= STAGE_MAX || (pick.length >= STAGE_OBJS && n >= 12)) break;
+      if (n + o.parts.length > budget) continue;
+      pick.push(o);
+      n += o.parts.length;
     }
     this.stage = new Set(pick.flatMap((o) => o.parts.map((p) => p.id)));
     this.stageNo++;
   }
 
-  /** Glide the camera so every piece of the stage is on screen. */
+  /** Things in the current stage still to build. */
+  stageThings() {
+    return new Set([...this.stage].map((id) => this.scene.part(id)!.obj)).size;
+  }
+
+  /** Glide the camera over the stage (shapes far apart may need a look around). */
   frameStage(animate: boolean) {
     const ps = [...this.stage].map((id) => this.scene.part(id)!);
     if (!ps.length) return;
@@ -269,7 +282,9 @@ export class GameController {
     const b = this.scene.bounds;
     // close-up on the stage, like working on one model at a time
     const fitStage = Math.min((this.W - 24) / (x1 - x0), (bot - top) / (y1 - y0)) * 0.92;
-    const ns = Math.max(this.fitS, Math.min(fitStage, this.maxS()));
+    // no closer than a comfortable look-around zoom, no further than the home view
+    const look = Math.min(this.maxS(), Math.max(this.fitS, Math.min(this.fitS * 2.2, 1.15)) * 1.35);
+    const ns = Math.max(look, Math.min(fitStage, this.maxS(), Math.max(look, 2.4)));
     const ntx = this.W / 2 - ((x0 + x1) / 2 - b.x) * ns;
     const nty = (top + bot) / 2 - ((y0 + y1) / 2 - b.y) * ns;
     this.userMoved = true;
@@ -691,7 +706,8 @@ export class GameController {
     const dx = d.x - d.startX;
     const dy = d.y - d.startY;
     if (!d.active) {
-      if (dy < -10 && Math.abs(dy) > Math.abs(dx) * 0.8) this.beginDrag();
+      // anything clearly upward is a drag (shapes can be low and off to the side); flat swipes scroll the tray
+      if (dy < -10 && Math.abs(dy) > Math.abs(dx) * 0.45) this.beginDrag();
       else return;
     }
     e.preventDefault();
@@ -870,6 +886,10 @@ export class GameController {
     const glintTick = this.scene.water.length > 0 && now - this.lastGlint > 120;
     if (pulsing || glintTick) this.dirty = true;
     if (glintTick) this.lastGlint = now;
+    if (this.live.size && now - this.lastWalk > 60) {
+      this.lastWalk = now;
+      this.dirty = true;
+    }
     if (this.hint && now > this.hint.until) {
       this.hint = null;
       this.dirty = true;
@@ -886,8 +906,47 @@ export class GameController {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, b.w, b.h);
     g.setTransform(1, 0, 0, 1, -b.x, -b.y);
-    this.scene.draw(g, { placed: this.placed, shadows: this.complete ? undefined : this.stage, anims: this.anims, now });
+    // finished people (their pop is over) leave the still picture and walk about on top
+    this.live = new Set(
+      this.walkers.filter((i) => {
+        const o = this.scene.obj(i);
+        return this.scene.isDone(o, this.placed) && !this.anims.has('o' + o.group) && !o.parts.some((p) => this.anims.has(p.id));
+      }),
+    );
+    this.scene.draw(g, { placed: this.placed, shadows: this.complete ? undefined : this.stage, anims: this.anims, now, live: this.live });
     this.cacheDirty = false;
+  }
+
+  /** Where a person is on their stroll: screen offset, and whether mid-step. */
+  private stroll(i: number, now: number): [number, number, boolean] {
+    const w = this.scene.obj(i).walk!;
+    const v = 0.45; // tiles per second
+    const pause = 1.4 + (i % 3) * 0.6;
+    const L = w.b - w.a;
+    const T = 2 * (pause + L / v);
+    let t = (now / 1000 + i * 2.7) % T;
+    let d: number;
+    let moving = true;
+    if (t < pause) {
+      d = w.a;
+      moving = false;
+    } else if ((t -= pause) < L / v) d = w.a + t * v;
+    else if ((t -= L / v) < pause) {
+      d = w.b;
+      moving = false;
+    } else d = w.b - (t - pause) * v;
+    const dx = Math.round((w.axis === 'x' ? 1 : -1) * d * 16);
+    const dy = Math.round(d * 8);
+    return [dx, dy, moving];
+  }
+
+  private drawWalkers(g: CanvasRenderingContext2D, now: number, still = false) {
+    const ws = [...this.live].map((i) => ({ i, o: this.scene.obj(i), at: still ? ([0, 0, false] as [number, number, boolean]) : this.stroll(i, now) }));
+    ws.sort((a, b) => a.o.y + a.o.h + a.at[1] - (b.o.y + b.o.h + b.at[1]));
+    for (const { o, at } of ws) {
+      const bob = at[2] && Math.floor(now / 150) % 2 ? -1 : 0;
+      g.drawImage(this.scene.figure(o), o.x + at[0], o.y + at[1] + bob);
+    }
   }
 
   private draw(now: number) {
@@ -916,6 +975,7 @@ export class GameController {
         g.fillRect(Math.round(sx), Math.round(sy), ph < 0.3 ? 2 : 3, 1);
       }
     }
+    this.drawWalkers(g, now);
     // hint: the stage outline of that piece pulses white
     if (this.hint) {
       const p = this.scene.part(this.hint.id)!;
@@ -944,7 +1004,15 @@ export class GameController {
 
   /** Render the current state to an image (for thumbnails). */
   snapshot(): HTMLCanvasElement {
-    return this.cache;
+    if (!this.live.size) return this.cache;
+    const c = document.createElement('canvas');
+    c.width = this.cache.width;
+    c.height = this.cache.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(this.cache, 0, 0);
+    g.translate(-this.scene.bounds.x, -this.scene.bounds.y);
+    this.drawWalkers(g, 0, true);
+    return c;
   }
 }
 
@@ -963,6 +1031,12 @@ function trayOrder(parts: Part[], seedStr: string): Part[] {
 function mix(s: string) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  // final avalanche so ids differing in one digit land far apart
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
 

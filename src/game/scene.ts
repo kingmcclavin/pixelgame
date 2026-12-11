@@ -48,6 +48,9 @@ export interface SceneObject {
   cx: number;
   cy: number;
   flash?: HTMLCanvasElement;
+  /** people: strolling range once built */
+  walk?: PieceDef['walk'];
+  figure?: HTMLCanvasElement;
 }
 
 export interface DrawState {
@@ -57,6 +60,8 @@ export interface DrawState {
   /** part id or `o<group>` → animation start time (ms) */
   anims: Map<string, number>;
   now: number;
+  /** objects drawn live on top (people walking about), skipped here */
+  live?: Set<number>;
 }
 
 /** Typical piece size in pixels (at 1×): big faces are cut into bits about this big. */
@@ -191,6 +196,7 @@ export class Scene {
       h: Math.max(1, y1 - y0),
       cx: sx / n - x0,
       cy: sy / n - y0,
+      walk: spec.pieces[0].walk,
     };
     this.built[i] = o;
     return o;
@@ -210,6 +216,18 @@ export class Scene {
   /** Visual centre of a part in world coordinates. */
   center(p: Part): [number, number] {
     return [p.x + p.cx, p.y + p.cy];
+  }
+
+  /** The whole finished object as one image (people walking about). */
+  figure(o: SceneObject): HTMLCanvasElement {
+    if (o.figure) return o.figure;
+    const c = document.createElement('canvas');
+    c.width = o.w;
+    c.height = o.h;
+    const g = c.getContext('2d')!;
+    for (const p of o.parts) g.drawImage(p.canvas, p.x - o.x, p.y - o.y);
+    o.figure = c;
+    return c;
   }
 
   /** White silhouette of a finished object, used for the "comes to life" flash. */
@@ -263,6 +281,7 @@ export class Scene {
     const all = st.placed === 'all';
     for (let i = 0; i < this.specs.length; i++) {
       const o = this.obj(i);
+      if (st.live?.has(i)) continue;
       for (const p of o.parts) {
         if (!all && !(st.placed as Set<string>).has(p.id)) {
           if (st.shadows?.has(p.id)) g.drawImage(this.silhouette(p), p.x, p.y);

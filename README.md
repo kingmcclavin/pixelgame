@@ -1,6 +1,8 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played **one object at a time**, like small levels inside the level. The camera zooms in on the next object, which appears as a solid black shape, and you fill it in with its pieces in any order. Every part, ground included, is cut into ragged, jigsaw-like bits, about eight each (small parts fewer), so each object is a small puzzle of its own. Small things (a bench and a lamp, two trees) and stretches of ground are grouped up to about five pieces per stage.
+An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played in **stages**, like small levels inside the level. A stage hands you about three things to build (more when they are tiny), picked from anywhere on the map. Each one appears as a solid black shape, and the tray mixes all their pieces together, so you look around the map to find where each piece belongs. Every part, ground included, is cut into ragged, jigsaw-like bits, about eight each (small parts fewer), so each object is a small puzzle of its own.
+
+Every level also has **people**: 4 to 12 little figures, each built from three pieces (legs, shirt, head). Once a person is finished, they stroll up and down their bit of path.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
@@ -87,7 +89,7 @@ src/
     chunks.ts      cuts built surfaces (roads, paths, fields…) into uniquely shaped pieces
     variety.ts     recolour / resize rules that keep repeated objects distinct
     terrain.ts     map characters → ground tiles
-    prefabs/       reusable multi-piece objects (house, tree, boat, car…)
+    prefabs/       reusable multi-piece objects (house, tree, boat, car, people…)
     levels/        world1..world4 level definitions + world metadata
     scene.ts       objects, parts and drawing (only placed parts are drawn)
     controller.ts  camera, input, placement rules, undo, hints, effects
@@ -102,7 +104,7 @@ src/
 
 Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. *Built* surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) start as natural ground. They are cut automatically into ground pieces of 3–7 tiles, each with its own shape, and each of those into jigsaw bits.
 
-Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At load time, large parts are cut further into their visible components, one per face or primitive (`src/game/split.ts`), and slivers merge into their neighbours. Every part, ground pieces included, is then cut into about eight ragged jigsaw bits (never smaller than 55 pixels), seeded by the part id so every load gives the same cut. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
+Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At load time, large parts are cut further into their visible components, one per face or primitive (`src/game/split.ts`), and slivers merge into their neighbours. Every part, ground pieces included, is then cut into about eight ragged jigsaw bits (never smaller than 55 pixels), seeded by the part id so every load gives the same cut. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes. People are added to every level automatically (`populate()` in `builder.ts`): they go on free, walkable tiles, paths and squares first, at least three tiles apart, in the last phase.
 
 ```ts
 // src/game/levels/world1.ts
