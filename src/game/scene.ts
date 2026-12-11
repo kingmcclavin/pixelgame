@@ -60,7 +60,7 @@ export interface DrawState {
 }
 
 /** Typical piece size in pixels (at 1×): big faces are cut into bits about this big. */
-const TARGET = 150;
+const MIN_BIT = 55;
 
 function hashSeed(s: string) {
   let h = 2166136261;
@@ -153,14 +153,6 @@ export class Scene {
     let sx = 0;
     let sy = 0;
     let n = 0;
-    // aim for a fixed number of pieces per object, growing through the game
-    let objArea = 0;
-    for (const def of spec.pieces) {
-      const m = this.sprite(def).mask;
-      for (let k = 0; k < m.length; k++) objArea += m[k];
-    }
-    const perObj = 12 + (this.level.index ?? 0) * 0.6;
-    const target = Math.max(TARGET, objArea / perObj);
     const parts: Part[] = spec.pieces.flatMap((def) => {
       const s = this.sprite(def);
       const x = Math.round(projX(def.x, def.y)) + s.ox;
@@ -173,10 +165,10 @@ export class Scene {
       let total = 0;
       for (let i = 0; i < s.mask.length; i++) total += s.mask[i];
       const maxN = def.ground ? 1 : Math.max(1, Math.min(6, Math.round(total / 240)));
-      // components, then big components cut again into bits of about TARGET pixels
-      // roofs are a proper little jigsaw of about eight bits, walls about six
-      const partTarget = /roof/i.test(def.name) ? Math.max(70, total / 8) : /wall|floor/i.test(def.name) ? Math.min(target, Math.max(90, total / 6)) : target;
-      const regions = def.ground ? splitSprite(s, 1, Infinity) : splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)), partTarget, hashSeed(def.id));
+      // every part, ground included, becomes a little jigsaw of about eight ragged bits
+      // (small parts get fewer, so no bit is a crumb)
+      const partTarget = Math.max(MIN_BIT, total / 8);
+      const regions = def.ground ? splitSprite(s, 1, Infinity, partTarget, hashSeed(def.id)) : splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)), partTarget, hashSeed(def.id));
       return regions.map((r, k) => {
         sx += x + r.cx;
         sy += y + r.cy;

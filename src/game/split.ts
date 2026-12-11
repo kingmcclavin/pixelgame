@@ -43,6 +43,8 @@ export function splitSprite(s: Sprite, maxPieces: number, minArea: number, targe
     if (!changed) break;
   }
   for (let i = 0; i < N; i++) if (mask[i] && key[i] < 0) key[i] = 0;
+  // a single-piece part (ground) is one component whatever its markings
+  if (maxPieces <= 1) for (let i = 0; i < N; i++) if (mask[i]) key[i] = 0;
   // 2. connected components of equal key
   const comp = new Int32Array(N).fill(-1);
   const area: number[] = [];
