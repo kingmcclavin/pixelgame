@@ -20,12 +20,12 @@ function faceClass(f: number) {
  * candidate piece; slivers merge into the neighbour they share most edge with,
  * until every piece is comfortably sized.
  */
-export function splitSprite(s: Sprite, maxPieces: number, minArea: number): Region[] {
+export function splitSprite(s: Sprite, maxPieces: number, minArea: number, target = Infinity, seed = 1): Region[] {
   const { w: W, h: H, mask } = s;
   const N = W * H;
   let total = 0;
   for (let i = 0; i < N; i++) total += mask[i];
-  if (!s.pid || !s.fid || maxPieces < 2 || total < minArea * 2) return [whole(s, total)];
+  if (!s.pid || !s.fid || total < Math.min(minArea * 2, target * 1.6)) return [whole(s, total)];
   // 1. key per pixel: primitive × face; outline pixels inherit a neighbour's key
   const key = new Int32Array(N).fill(-1);
   for (let i = 0; i < N; i++) if (mask[i] && s.pid[i] >= 0) key[i] = s.pid[i] * 8 + faceClass(s.fid[i]);
@@ -114,8 +114,67 @@ export function splitSprite(s: Sprite, maxPieces: number, minArea: number): Regi
     sc.delete(small);
     sc.set(to, score(to));
   }
+  // 4. big components are cut again into irregular bits, each still inside one real component
+  let rs = seed >>> 0 || 1;
+  const rnd = () => ((rs = Math.imul(rs ^ (rs >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 4294967296;
+  for (const c of [...alive]) {
+    const n = Math.min(8, Math.round(area[c] / target));
+    if (n < 2) continue;
+    const px = pix[c];
+    // spread seeds: farthest-point sampling from a random start
+    const seeds: number[] = [px[Math.floor(rnd() * px.length)]];
+    const dist = new Float64Array(px.length).fill(Infinity);
+    while (seeds.length < n) {
+      const last = seeds[seeds.length - 1];
+      const lx = last % W;
+      const ly = (last / W) | 0;
+      let bi = 0;
+      for (let k = 0; k < px.length; k++) {
+        const d = Math.hypot((px[k] % W) - lx, ((px[k] / W) | 0) - ly);
+        if (d < dist[k]) dist[k] = d;
+        if (dist[k] > dist[bi]) bi = k;
+      }
+      seeds.push(px[bi]);
+    }
+    // grow the bits from their seeds through the component, with a ragged front
+    const owner = new Map<number, number>();
+    const ids = seeds.map((_, k) => (k === 0 ? c : area.push(0) - 1));
+    for (const id of ids) if (id !== c) {
+      pix[id] = [];
+      faceOf[id] = faceOf[c];
+    }
+    let front = seeds.map((p, k) => [p, k] as [number, number]);
+    seeds.forEach((p, k) => owner.set(p, k));
+    while (front.length) {
+      const next: [number, number][] = [];
+      for (const [j, k] of front) {
+        if (rnd() < 0.45) {
+          next.push([j, k]); // hold back sometimes: jagged, jigsaw-like edges
+          continue;
+        }
+        const x = j % W;
+        for (const nb of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+          if (nb < 0 || nb >= N || comp[nb] !== c || owner.has(nb)) continue;
+          owner.set(nb, k);
+          next.push([nb, k]);
+        }
+      }
+      front = next;
+    }
+    for (const j of px) if (!owner.has(j)) owner.set(j, 0); // disconnected leftovers stay with the first bit
+    pix[c] = [];
+    for (const id of ids) area[id] = 0;
+    for (const [j, k] of owner) {
+      const id = ids[k];
+      comp[j] = id;
+      pix[id].push(j);
+      area[id]++;
+    }
+    for (const id of ids) if (id !== c && area[id]) alive.add(id);
+  }
+
   if (alive.size <= 1) return [whole(s, total)];
-  // 4. build region sprites; cast shadow goes with the largest piece
+  // 5. build region sprites; cast shadow goes with the largest piece
   const ids = [...alive].sort((a, b) => area[b] - area[a]);
   const src = s.canvas.getContext('2d')!.getImageData(0, 0, W, H);
   const sd = new Uint32Array(src.data.buffer);

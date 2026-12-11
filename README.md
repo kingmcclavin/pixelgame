@@ -1,10 +1,10 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played **one object at a time**, like small levels inside the level. The camera zooms in on the next object, which appears as a solid black shape, and you fill it in with its pieces in any order: wall faces, roof slopes, the front door and windows, a trunk, a crown. Small things (a bench and a lamp, two trees) and stretches of ground are grouped up to about five pieces per stage.
+An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played **one object at a time**, like small levels inside the level. The camera zooms in on the next object, which appears as a solid black shape, and you fill it in with its pieces in any order. Big parts are cut into ragged, jigsaw-like bits: a roof is about eight pieces and walls about six, so each object is a small puzzle of its own. Small things (a bench and a lamp, two trees) and stretches of ground are grouped up to about five pieces per stage.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
-- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal. Maps grow from 18×18 to 30×26 tiles, with about 75 to 165 pieces each.
+- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal. Maps grow from 18×18 to 30×26 tiles, with about 140 to 600 pieces each.
 - All pixel art is generated procedurally at runtime from small 3D primitive models. There are no image assets apart from the app icons.
 - Progress is saved automatically in IndexedDB, with a localStorage fallback, and resumes mid-level.
 - It works fully offline once loaded, through a service worker, and can be installed to the Home Screen as a PWA.
@@ -102,7 +102,7 @@ src/
 
 Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. *Built* surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) start as natural ground. They are cut automatically into ground pieces of 3–7 tiles, each with its own shape.
 
-Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At load time, large parts are cut further into their visible components, one per face or primitive (`src/game/split.ts`), and slivers merge into their neighbours. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
+Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At load time, large parts are cut further into their visible components, one per face or primitive (`src/game/split.ts`), and slivers merge into their neighbours. Those components are then cut into ragged jigsaw bits (roofs into about eight, walls about six), seeded by the part id so every load gives the same cut. `deps` order the parts (walls before roof), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes.
 
 ```ts
 // src/game/levels/world1.ts

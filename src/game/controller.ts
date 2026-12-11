@@ -644,7 +644,8 @@ export class GameController {
 
   /** Snap radius (world px) for a part: generous, since the spot is not shown. */
   private snapRadius(p: Part, k = 1) {
-    return (Math.max(7, 0.3 * Math.max(p.w, p.h)) + 12 / this.s) * k;
+    // tight: the piece has to go where it really belongs
+    return (Math.max(4, 0.14 * Math.max(p.box.w, p.box.h)) + 9 / this.s) * k;
   }
 
   /** Target for a dragged part whose visual centre is at world (wx, wy). */

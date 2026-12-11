@@ -594,6 +594,8 @@ button {
 .piece canvas {
   image-rendering: pixelated;
   pointer-events: none;
+  /* a thin dark edge so pale bits still read against the slot */
+  filter: drop-shadow(1px 0 0 rgba(40, 25, 20, 0.55)) drop-shadow(-1px 0 0 rgba(40, 25, 20, 0.55)) drop-shadow(0 1px 0 rgba(40, 25, 20, 0.55)) drop-shadow(0 -1px 0 rgba(40, 25, 20, 0.55));
 }
 .piece.selected {
   background: linear-gradient(#fff6c4, #ffe27a);
