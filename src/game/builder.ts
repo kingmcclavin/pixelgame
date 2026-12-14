@@ -98,6 +98,35 @@ function hashStr(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+const ROOF = /roof|chimney|canopy|spire|dome|awning|parasol|\bcap\b|lamp room|sails?\b/i;
+const WALLY = /wall|window|door|foundation|nave|hall|house|hut|shop|office|room|station|store|club/i;
+const TREE = /crown|boughs|treetop|fronds|coconut|trunk/i;
+
+/** One name for a whole object from the names of its parts. */
+function objectName(names: string[]): string {
+  if (names.some((n) => /boughs/i.test(n))) return 'Pine tree';
+  if (names.some((n) => /fronds/i.test(n))) return 'Palm tree';
+  if (names.some((n) => TREE.test(n))) return 'Tree';
+  if (names.some((n) => /shirt/i.test(n))) return 'Person';
+  if (names.some((n) => /statue/i.test(n))) return 'Statue';
+  if (names.length === 1) return names[0];
+  const first = names[0].replace(/\s*&.*$/, '');
+  const short = first.replace(/\s+(base|deck|hull|frame|basin|mast|stilts|posts|walls|tower|nave|house|hall)$/i, '');
+  return short || first;
+}
+
+/** Move a prim by (dx, dy, dz) tiles. */
+function movePrim(p: Prim, dx: number, dy: number, dz: number): Prim {
+  switch (p.t) {
+    case 'box':
+    case 'frus':
+    case 'ell':
+      return { ...p, x: p.x + dx, y: p.y + dy, z: p.z + dz };
+    case 'quad':
+      return { ...p, o: [p.o[0] + dx, p.o[1] + dy, p.o[2] + dz] };
+  }
+}
+
 /** Fluent builder used by level scripts. */
 export class LevelBuilder {
   pieces: PieceDef[] = [];
@@ -338,10 +367,63 @@ export class LevelBuilder {
     this.ph = ph;
   }
 
+  /**
+   * Every object becomes one flat picture: all its parts are merged into a single
+   * piece definition, so nothing is built underneath anything else. Its prims are
+   * tagged as roof or body (walls with their windows and doors) for cutting.
+   */
+  private mergeObjects() {
+    const groups = new Map<number, PieceDef[]>();
+    for (const p of this.pieces) {
+      if (p.ground) continue;
+      const arr = groups.get(p.group);
+      if (arr) arr.push(p);
+      else groups.set(p.group, [p]);
+    }
+    const remap = new Map<string, string>();
+    const out: PieceDef[] = [];
+    const merged = new Set<string>();
+    for (const ps of groups.values()) {
+      ps.sort((a, b) => a.order - b.order);
+      const base = ps[0];
+      for (const p of ps) remap.set(p.id, base.id);
+      const prims: Prim[] = [];
+      const of: number[] = [];
+      const roofy = ps.map((p) => ROOF.test(p.name));
+      const hasRoof = roofy.some(Boolean) && roofy.some((r) => !r);
+      ps.forEach((p, k) => {
+        const dx = p.x - base.x;
+        const dy = p.y - base.y;
+        const dz = p.z - base.z;
+        for (const q of p.model.prims) {
+          prims.push(dx || dy || dz ? movePrim(q, dx, dy, dz) : q);
+          of.push(hasRoof && roofy[k] ? 1 : 0);
+        }
+      });
+      const name = objectName(ps.map((p) => p.name));
+      const body = hasRoof && (ps.some((p) => WALLY.test(p.name)) || ps.length >= 3) ? 'Walls' : name;
+      const def: PieceDef = {
+        ...base,
+        name,
+        model: { ...base.model, prims },
+        phase: Math.min(...ps.map((p) => p.phase)),
+        deps: [...new Set(ps.flatMap((p) => p.deps))],
+        kind: hashStr(name + '|' + JSON.stringify(prims)),
+        layers: { of, names: hasRoof ? [body, 'Roof'] : [name] },
+      };
+      out.push(def);
+      merged.add(base.id);
+    }
+    const ground = this.pieces.filter((p) => p.ground);
+    for (const d of out) d.deps = [...new Set(d.deps.map((x) => remap.get(x) ?? x))].filter((x) => x !== d.id);
+    this.pieces = [...ground, ...out];
+  }
+
   build(): LevelDef {
     this.populate();
     this.addSurfacePieces();
     this.varyRepeats();
+    this.mergeObjects();
     const groups = [...this.groupFoot.values()];
     return {
       id: this.id,

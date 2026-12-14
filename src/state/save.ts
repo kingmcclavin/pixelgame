@@ -23,7 +23,12 @@ export interface SaveData {
   bricks: number;
   settings: Settings;
   seenIntro: boolean;
+  /** Piece layout the in-progress levels were saved with. */
+  layout?: number;
 }
+
+/** Bump when pieces change shape: in-progress levels restart, finished ones stay. */
+export const LAYOUT = 2;
 
 export const DEFAULT_SETTINGS: Settings = {
   music: 0.55,
@@ -34,7 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function freshSave(): SaveData {
-  return { v: 1, completed: {}, progress: {}, current: null, bricks: 0, settings: { ...DEFAULT_SETTINGS }, seenIntro: false };
+  return { v: 1, completed: {}, progress: {}, current: null, bricks: 0, settings: { ...DEFAULT_SETTINGS }, seenIntro: false, layout: LAYOUT };
 }
 
 const DB = 'tiny-dioramas';
@@ -65,7 +70,8 @@ function normalize(raw: unknown): SaveData {
     ...base,
     ...r,
     completed: r.completed ?? {},
-    progress: r.progress ?? {},
+    progress: r.layout === LAYOUT ? (r.progress ?? {}) : {},
+    layout: LAYOUT,
     settings: { ...DEFAULT_SETTINGS, ...(r.settings ?? {}) },
   };
 }

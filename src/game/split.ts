@@ -227,3 +227,132 @@ export function splitSprite(s: Sprite, maxPieces: number, minArea: number, targe
 function whole(s: Sprite, area: number): Region {
   return { canvas: s.canvas, mask: s.mask, cx: s.cx, cy: s.cy, area, label: '' };
 }
+
+/**
+ * Cut a whole object (drawn as one picture) into flat jigsaw bits: first by
+ * layer (walls, roof…), then each layer into up to `per` ragged bits of at
+ * least `minBit` pixels. Bits never overlap, so nothing sits under anything.
+ */
+export function splitLayers(s: Sprite, layerOf: number[], names: string[], per: number, minBit: number, seed = 1): Region[] {
+  const { w: W, h: H, mask } = s;
+  const N = W * H;
+  let total = 0;
+  for (let i = 0; i < N; i++) total += mask[i];
+  if (!s.pid) return [{ ...whole(s, total), label: names[0] }];
+  // layer per pixel; outline pixels take a neighbour's
+  const lay = new Int8Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (mask[i] && s.pid[i] >= 0) lay[i] = layerOf[s.pid[i]] ?? 0;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (let i = 0; i < N; i++) {
+      if (!mask[i] || lay[i] >= 0) continue;
+      const x = i % W;
+      const n = x > 0 && lay[i - 1] >= 0 ? i - 1 : x < W - 1 && lay[i + 1] >= 0 ? i + 1 : i >= W && lay[i - W] >= 0 ? i - W : i + W < N && lay[i + W] >= 0 ? i + W : -1;
+      if (n >= 0) {
+        lay[i] = lay[n];
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  for (let i = 0; i < N; i++) if (mask[i] && lay[i] < 0) lay[i] = 0;
+  // a layer too small to be a piece joins the biggest one
+  const larea = names.map(() => 0);
+  for (let i = 0; i < N; i++) if (mask[i]) larea[lay[i]]++;
+  const big = larea.indexOf(Math.max(...larea));
+  for (let i = 0; i < N; i++) if (mask[i] && larea[lay[i]] < minBit) lay[i] = big;
+
+  let rs = seed >>> 0 || 1;
+  const rnd = () => ((rs = Math.imul(rs ^ (rs >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 4294967296;
+  const bit = new Int32Array(N).fill(-1);
+  const labels: string[] = [];
+  for (let L = 0; L < names.length; L++) {
+    const px: number[] = [];
+    for (let i = 0; i < N; i++) if (mask[i] && lay[i] === L) px.push(i);
+    if (!px.length) continue;
+    const n = Math.max(1, Math.min(per, Math.floor(px.length / minBit)));
+    const first = labels.length;
+    for (let k = 0; k < n; k++) labels.push(n > 1 ? `${names[L]} ${k + 1}` : names[L]);
+    // seeds spread out by farthest-point sampling
+    const seeds: number[] = [px[Math.floor(rnd() * px.length)]];
+    const dist = new Float64Array(px.length).fill(Infinity);
+    while (seeds.length < n) {
+      const last = seeds[seeds.length - 1];
+      const lx = last % W;
+      const ly = (last / W) | 0;
+      let bi = 0;
+      for (let k = 0; k < px.length; k++) {
+        const d = Math.hypot((px[k] % W) - lx, ((px[k] / W) | 0) - ly);
+        if (d < dist[k]) dist[k] = d;
+        if (dist[k] > dist[bi]) bi = k;
+      }
+      seeds.push(px[bi]);
+    }
+    // grow with a ragged front, staying inside the layer
+    let front: [number, number][] = seeds.map((p, k) => [p, first + k]);
+    for (const [p, b] of front) bit[p] = b;
+    while (front.length) {
+      const next: [number, number][] = [];
+      for (const [j, b] of front) {
+        if (rnd() < 0.45) {
+          next.push([j, b]);
+          continue;
+        }
+        const x = j % W;
+        for (const nb of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+          if (nb < 0 || nb >= N || !mask[nb] || lay[nb] !== L || bit[nb] >= 0) continue;
+          bit[nb] = b;
+          next.push([nb, b]);
+        }
+      }
+      front = next;
+    }
+    // islands the growth could not reach go to the nearest seed
+    for (const p of px) {
+      if (bit[p] >= 0) continue;
+      let bk = 0;
+      let bd = Infinity;
+      seeds.forEach((q, k) => {
+        const d = Math.hypot((q % W) - (p % W), ((q / W) | 0) - ((p / W) | 0));
+        if (d < bd) {
+          bd = d;
+          bk = k;
+        }
+      });
+      bit[p] = first + bk;
+    }
+  }
+  if (labels.length <= 1) return [{ ...whole(s, total), label: labels[0] ?? names[0] }];
+  // build region sprites; the cast shadow goes with the biggest bit
+  const src = s.canvas.getContext('2d')!.getImageData(0, 0, W, H);
+  const sd = new Uint32Array(src.data.buffer);
+  const cnt = labels.map(() => 0);
+  for (let i = 0; i < N; i++) if (bit[i] >= 0) cnt[bit[i]]++;
+  const biggest = cnt.indexOf(Math.max(...cnt));
+  const out: Region[] = [];
+  labels.forEach((label, b) => {
+    if (!cnt[b]) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const g = canvas.getContext('2d')!;
+    const img = g.createImageData(W, H);
+    const d = new Uint32Array(img.data.buffer);
+    const m = new Uint8Array(N);
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < N; i++) {
+      if (bit[i] === b) {
+        d[i] = sd[i];
+        m[i] = 1;
+        sx += i % W;
+        sy += (i / W) | 0;
+      } else if (b === biggest && !mask[i] && sd[i] >>> 24) d[i] = sd[i];
+    }
+    g.putImageData(img, 0, 0);
+    out.push({ canvas, mask: m, cx: sx / cnt[b], cy: sy / cnt[b], area: cnt[b], label });
+  });
+  // biggest first, like splitSprite (its id is the object's own id)
+  out.sort((a, b) => b.area - a.area);
+  return out;
+}

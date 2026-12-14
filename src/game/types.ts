@@ -20,6 +20,8 @@ export interface PieceDef {
   kind: string;
   /** People: once the whole figure is built it strolls along this range (tiles). */
   walk?: { axis: 'x' | 'y'; a: number; b: number };
+  /** A whole object drawn as one flat picture: which layer (walls / roof…) each prim belongs to. */
+  layers?: { of: number[]; names: string[] };
 }
 
 export interface GroupDef {

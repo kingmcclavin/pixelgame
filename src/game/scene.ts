@@ -1,6 +1,6 @@
 import { modelBounds, projX, projY, type Sprite } from '../engine/raster';
 import { getSprite } from '../engine/sprites';
-import { splitSprite } from './split';
+import { splitLayers, splitSprite } from './split';
 import { terrainModel, waterTiles } from './terrain';
 import type { LevelDef, PieceDef } from './types';
 
@@ -173,13 +173,17 @@ export class Scene {
       // every part, ground included, becomes a little jigsaw of about eight ragged bits
       // (small parts get fewer, so no bit is a crumb)
       const partTarget = Math.max(MIN_BIT, total / 8);
-      const regions = def.ground ? splitSprite(s, 1, Infinity, partTarget, hashSeed(def.id)) : splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)), partTarget, hashSeed(def.id));
+      const regions = def.layers
+        ? splitLayers(s, def.layers.of, def.layers.names, 8, MIN_BIT, hashSeed(def.id))
+        : def.ground
+          ? splitSprite(s, 1, Infinity, partTarget, hashSeed(def.id))
+          : splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)), partTarget, hashSeed(def.id));
       return regions.map((r, k) => {
         sx += x + r.cx;
         sy += y + r.cy;
         n++;
         const id = k === 0 ? def.id : `${def.id}#${k}`;
-        const name = regions.length > 1 ? `${def.name} (${r.label})` : def.name;
+        const name = def.layers ? r.label : regions.length > 1 ? `${def.name} (${r.label})` : def.name;
         const part: Part = { id, obj: i, def, kind: k === 0 ? def.kind : `${def.kind}#${k}`, name, canvas: r.canvas, x, y, w: s.w, h: s.h, mask: r.mask, cx: r.cx, cy: r.cy, box: maskBox(r.mask, s.w, s.h) };
         this.partIndex.set(part.id, part);
         return part;
