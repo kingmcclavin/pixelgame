@@ -279,14 +279,26 @@ export class Scene {
     const t = this.terrain;
     g.drawImage(t.canvas, t.ox, t.oy);
     const all = st.placed === 'all';
+    // black shapes go underneath the placed pieces of their layer (ground, then objects),
+    // so a piece you have placed is never hidden by one
+    const shapes = (ground: boolean) => {
+      if (all || !st.shadows) return;
+      for (let i = 0; i < this.specs.length; i++) {
+        if (this.specs[i].ground !== ground) continue;
+        for (const p of this.obj(i).parts) if (st.shadows.has(p.id) && !(st.placed as Set<string>).has(p.id)) g.drawImage(this.silhouette(p), p.x, p.y);
+      }
+    };
+    shapes(true);
+    let objectsStarted = false;
     for (let i = 0; i < this.specs.length; i++) {
+      if (!objectsStarted && !this.specs[i].ground) {
+        objectsStarted = true;
+        shapes(false);
+      }
       const o = this.obj(i);
       if (st.live?.has(i)) continue;
       for (const p of o.parts) {
-        if (!all && !(st.placed as Set<string>).has(p.id)) {
-          if (st.shadows?.has(p.id)) g.drawImage(this.silhouette(p), p.x, p.y);
-          continue;
-        }
+        if (!all && !(st.placed as Set<string>).has(p.id)) continue;
         const start = st.anims.get(p.id);
         if (start !== undefined) {
           const k = Math.min(1, (st.now - start) / DROP_MS);
@@ -304,6 +316,7 @@ export class Scene {
         g.globalAlpha = 1;
       }
     }
+    if (!objectsStarted) shapes(false);
   }
 }
 
