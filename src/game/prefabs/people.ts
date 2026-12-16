@@ -1,5 +1,7 @@
 import type { Prim } from '../../engine/model';
-import { box, frus, M } from '../../engine/shapes';
+import { box, ell, frus, M } from '../../engine/shapes';
+import { flipXY } from './props';
+import { scalePrim } from '../variety';
 import type { LevelBuilder } from '../builder';
 
 const SKIN = ['skin', 'skin2', 'skin3', 'skin4'];
@@ -28,24 +30,51 @@ export function person(b: LevelBuilder, x: number, y: number, n: number, walk: W
   const dress = r() < 0.25;
   const hat = r() < 0.25 ? pick(HATS) : null;
   const longHair = !hat && r() < 0.35;
-  const cx = 0.5;
-  const cy = 0.5;
+  const c = 0.5;
+  // built facing +y (towards the lower left of the screen); flipped to face +x when walking that way
+  const leg = M(pick(LEGS));
   const legs: Prim[] = dress
-    ? [box(cx - 0.07, cy - 0.04, 0, 0.05, 0.06, 0.16, skin), box(cx + 0.02, cy - 0.04, 0, 0.05, 0.06, 0.16, skin), frus(cx, cy, 0.12, 0.13, 0.09, 0.22, M(top === 'pink' ? 'purple' : pick(TOPS)))]
-    : [box(cx - 0.09, cy - 0.05, 0, 0.08, 0.1, 0.32, M(pick(LEGS))), box(cx + 0.01, cy - 0.05, 0, 0.08, 0.1, 0.32, M(pick(LEGS) === 'cream' ? 'denim' : pick(LEGS))), box(cx - 0.1, cy - 0.06, 0, 0.2, 0.13, 0.05, M('black'))];
+    ? [
+        box(c - 0.07, c - 0.03, 0, 0.06, 0.09, 0.04, M('black')),
+        box(c + 0.01, c - 0.03, 0, 0.06, 0.09, 0.04, M('black')),
+        box(c - 0.065, c - 0.025, 0.04, 0.05, 0.05, 0.14, skin),
+        box(c + 0.015, c - 0.025, 0.04, 0.05, 0.05, 0.14, skin),
+        frus(c, c, 0.14, 0.13, 0.085, 0.17, M(top === 'pink' ? 'purple' : pick(TOPS))),
+      ]
+    : [
+        box(c - 0.085, c - 0.04, 0, 0.07, 0.11, 0.045, M('black')),
+        box(c + 0.015, c - 0.04, 0, 0.07, 0.11, 0.045, M('black')),
+        box(c - 0.08, c - 0.035, 0.045, 0.06, 0.07, 0.25, leg),
+        box(c + 0.02, c - 0.035, 0.045, 0.06, 0.07, 0.25, leg),
+      ];
+  const sleeve = M(top, undefined, { k: -1 });
   const body: Prim[] = [
-    box(cx - 0.12, cy - 0.08, 0.32, 0.24, 0.16, 0.3, M(top)),
-    box(cx - 0.17, cy - 0.04, 0.36, 0.05, 0.08, 0.24, M(top)),
-    box(cx + 0.12, cy - 0.04, 0.36, 0.05, 0.08, 0.24, M(top)),
-    box(cx - 0.17, cy - 0.04, 0.3, 0.05, 0.08, 0.06, skin),
-    box(cx + 0.12, cy - 0.04, 0.3, 0.05, 0.08, 0.06, skin),
+    box(c - 0.1, c - 0.055, 0.29, 0.2, 0.11, 0.24, M(top)),
+    box(c - 0.165, c - 0.035, 0.33, 0.05, 0.07, 0.2, sleeve),
+    box(c + 0.115, c - 0.035, 0.33, 0.05, 0.07, 0.2, sleeve),
+    box(c - 0.165, c - 0.03, 0.28, 0.05, 0.06, 0.05, skin),
+    box(c + 0.115, c - 0.03, 0.28, 0.05, 0.06, 0.05, skin),
+    box(c - 0.035, c - 0.035, 0.53, 0.07, 0.07, 0.06, skin),
   ];
-  const head: Prim[] = [box(cx - 0.09, cy - 0.08, 0.62, 0.18, 0.16, 0.18, skin)];
-  if (hat) head.push(box(cx - 0.1, cy - 0.09, 0.78, 0.2, 0.18, 0.06, M(hat)), box(cx + 0.06, cy - 0.06, 0.78, 0.1, 0.12, 0.02, M(hat)));
-  else head.push(box(cx - 0.1, cy - 0.09, 0.78, 0.2, 0.18, 0.05, M(hair)), box(cx - 0.1, cy - 0.09, longHair ? 0.56 : 0.68, 0.06, 0.18, longHair ? 0.22 : 0.1, M(hair)));
+  const head: Prim[] = [
+    ell(c, c, 0.7, 0.11, 0.105, 0.125, skin),
+    // eyes
+    box(c - 0.055, c + 0.085, 0.695, 0.03, 0.03, 0.045, M('black')),
+    box(c + 0.025, c + 0.085, 0.695, 0.03, 0.03, 0.045, M('black')),
+  ];
+  if (hat) head.push(ell(c, c - 0.01, 0.79, 0.12, 0.115, 0.06, M(hat)), box(c - 0.09, c + 0.03, 0.785, 0.18, 0.11, 0.025, M(hat)));
+  else {
+    // hair: a cap over the top and back of the head, the face stays clear
+    head.push(ell(c, c - 0.025, 0.775, 0.118, 0.11, 0.07, M(hair)), box(c - 0.1, c - 0.1, 0.66, 0.2, 0.05, 0.11, M(hair)));
+    if (longHair) head.push(box(c - 0.11, c - 0.11, 0.5, 0.22, 0.07, 0.24, M(hair)));
+  }
+  const face = (p: Prim[]) => {
+    const q = p.map((r) => scalePrim(r, 1.45, c, c));
+    return walk.axis === 'x' ? flipXY(q) : q;
+  };
   const g = b.group();
   const k = `person${n}`;
-  const l = b.add({ name: dress ? 'Legs & skirt' : 'Legs & shoes', group: g, x, y, prims: legs, kind: k + 'l', walk });
-  const t = b.add({ name: 'Shirt & arms', group: g, x, y, prims: body, deps: [l], kind: k + 'b', walk });
-  b.add({ name: hat ? 'Head & hat' : 'Head & hair', group: g, x, y, prims: head, deps: [t], kind: k + 'h', walk });
+  const l = b.add({ name: dress ? 'Legs & skirt' : 'Legs & shoes', group: g, x, y, prims: face(legs), kind: k + 'l', walk });
+  const t = b.add({ name: 'Shirt & arms', group: g, x, y, prims: face(body), deps: [l], kind: k + 'b', walk });
+  b.add({ name: hat ? 'Head & hat' : 'Head & hair', group: g, x, y, prims: face(head), deps: [t], kind: k + 'h', walk });
 }
