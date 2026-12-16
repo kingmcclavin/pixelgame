@@ -102,6 +102,47 @@ const ROOF = /roof|chimney|canopy|spire|dome|awning|parasol|\bcap\b|lamp room|sa
 const WALLY = /wall|window|door|foundation|nave|hall|house|hut|shop|office|room|station|store|club/i;
 const TREE = /crown|boughs|treetop|fronds|coconut|trunk/i;
 
+/** Most ground pieces one stage holds when a big area is split into sections. */
+const AREA_CHUNKS = 6;
+
+/**
+ * Join ground pieces of the same surface that touch into areas (a whole field,
+ * a whole path), so each area is built in one go. Very big areas (long roads)
+ * are split into touching sections of up to AREA_CHUNKS pieces.
+ */
+function groundAreas(chunks: { ch: string; tiles: [number, number][] }[]): number[] {
+  const owner = new Map<string, number>();
+  chunks.forEach((c, i) => c.tiles.forEach(([x, y]) => owner.set(`${x},${y}`, i)));
+  const nbrs = chunks.map((c, i) => {
+    const out = new Set<number>();
+    for (const [x, y] of c.tiles)
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const j = owner.get(`${x + dx},${y + dy}`);
+        if (j !== undefined && j !== i && chunks[j].ch === c.ch) out.add(j);
+      }
+    return [...out];
+  });
+  const area = chunks.map(() => -1);
+  let next = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    if (area[i] >= 0) continue;
+    // whole connected region in breadth-first order (neighbours stay together)
+    const region: number[] = [i];
+    const seen = new Set([i]);
+    for (let k = 0; k < region.length; k++)
+      for (const j of nbrs[region[k]])
+        if (!seen.has(j)) {
+          seen.add(j);
+          region.push(j);
+        }
+    const sections = Math.ceil(region.length / AREA_CHUNKS);
+    const size = Math.ceil(region.length / sections);
+    region.forEach((j, k) => (area[j] = next + Math.floor(k / size)));
+    next += sections;
+  }
+  return area;
+}
+
 /** One name for a whole object from the names of its parts. */
 function objectName(names: string[]): string {
   if (names.some((n) => /boughs/i.test(n))) return 'Pine tree';
@@ -251,7 +292,8 @@ export class LevelBuilder {
     const seen = new Map<string, number>();
     const ph = this.ph;
     this.ph = 0;
-    for (const c of chunks) {
+    const areaOf = groundAreas(chunks);
+    for (const [ci, c] of chunks.entries()) {
       const x0 = Math.min(...c.tiles.map((t) => t[0]));
       const y0 = Math.min(...c.tiles.map((t) => t[1]));
       const z0 = Math.min(...c.tiles.map(([x, y]) => this.height(x, y)));
@@ -276,6 +318,7 @@ export class LevelBuilder {
       }
       seen.set(`surface|${c.ch}|${shape}`, (seen.get(`surface|${c.ch}|${shape}`) ?? 0) + 1);
       this.add({ name, ground: true, x: x0, y: y0, z: z0, prims, kind: hashStr(key) });
+      this.pieces[this.pieces.length - 1].area = areaOf[ci];
     }
     this.ph = ph;
   }

@@ -22,6 +22,8 @@ export interface PieceDef {
   walk?: { axis: 'x' | 'y'; a: number; b: number };
   /** A whole object drawn as one flat picture: which layer (walls / roof…) each prim belongs to. */
   layers?: { of: number[]; names: string[] };
+  /** Ground: pieces with the same area (a whole field, a path…) are built in one stage. */
+  area?: number;
 }
 
 export interface GroupDef {

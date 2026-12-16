@@ -227,15 +227,24 @@ export class GameController {
    * neighbouring objects / ground sections together so a stage is never just one crumb.
    */
   private buildStage() {
-    const objs: { i: number; parts: Part[]; rank: number; ground: boolean; c: [number, number] }[] = [];
+    // a unit is one object, or a whole ground area (every piece of a field or path)
+    const units = new Map<string, { i: number; parts: Part[]; rank: number; ground: boolean; blocked: boolean }>();
     for (let i = 0; i < this.scene.count; i++) {
       const o = this.scene.obj(i);
       const left = o.parts.filter((p) => !this.placed.has(p.id));
-      if (!left.length || left[0].def.phase !== this.phase) continue;
-      const blocked = o.parts.some((p) => p.def.deps.some((d) => this.defParts.get(d)?.[0]?.obj !== i && !this.defDone(d)));
-      if (blocked) continue;
-      objs.push({ i, parts: left, rank: Math.min(...left.map((p) => this.trayRank.get(p.id)!)), ground: o.ground, c: [o.x + o.cx, o.y + o.cy] });
+      if (!left.length) continue;
+      const area = o.parts[0].def.area;
+      const key = o.ground && area !== undefined ? `a${area}` : `o${i}`;
+      const blocked = left[0].def.phase !== this.phase || o.parts.some((p) => p.def.deps.some((d) => this.defParts.get(d)?.[0]?.obj !== i && !this.defDone(d)));
+      const rank = Math.min(...left.map((p) => this.trayRank.get(p.id)!));
+      const u = units.get(key);
+      if (u) {
+        u.parts.push(...left);
+        u.rank = Math.min(u.rank, rank);
+        u.blocked ||= blocked;
+      } else units.set(key, { i, parts: left, rank, ground: o.ground, blocked });
     }
+    const objs = [...units.values()].filter((u) => !u.blocked);
     if (!objs.length) {
       // safety net: never get stuck behind a dependency
       const left = this.parts.filter((p) => !this.placed.has(p.id) && p.def.phase === this.phase);
@@ -266,7 +275,12 @@ export class GameController {
 
   /** Things in the current stage still to build. */
   stageThings() {
-    return new Set([...this.stage].map((id) => this.scene.part(id)!.obj)).size;
+    return new Set(
+      [...this.stage].map((id) => {
+        const p = this.scene.part(id)!;
+        return p.def.ground && p.def.area !== undefined ? `a${p.def.area}` : `o${p.obj}`;
+      }),
+    ).size;
   }
 
   /** Glide the camera over the stage (shapes far apart may need a look around). */
