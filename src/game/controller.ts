@@ -1,4 +1,4 @@
-import { Scene, DROP_MS, POP_MS, type Part } from './scene';
+import { Scene, type SceneObject, DROP_MS, POP_MS, type Part } from './scene';
 import type { LevelDef } from './types';
 import { hash2, rng } from '../engine/noise';
 
@@ -932,7 +932,7 @@ export class GameController {
   }
 
   /** Where a person is on their stroll: screen offset, and whether mid-step. */
-  private stroll(i: number, now: number): [number, number, boolean] {
+  private stroll(i: number, now: number): [number, number, boolean, number] {
     const w = this.scene.obj(i).walk!;
     const v = 0.45; // tiles per second
     const pause = 1.4 + (i % 3) * 0.6;
@@ -951,17 +951,64 @@ export class GameController {
     } else d = w.b - (t - pause) * v;
     const dx = Math.round((w.axis === 'x' ? 1 : -1) * d * 16);
     const dy = Math.round(d * 8);
-    return [dx, dy, moving];
+    return [dx, dy, moving, d];
   }
 
   private drawWalkers(g: CanvasRenderingContext2D, now: number, still = false) {
-    const ws = [...this.live].map((i) => ({ i, o: this.scene.obj(i), at: still ? ([0, 0, false] as [number, number, boolean]) : this.stroll(i, now) }));
+    const ws = [...this.live].map((i) => ({ i, o: this.scene.obj(i), at: still ? ([0, 0, false, 0] as [number, number, boolean, number]) : this.stroll(i, now) }));
     ws.sort((a, b) => a.o.y + a.o.h + a.at[1] - (b.o.y + b.o.h + b.at[1]));
     for (const { o, at } of ws) {
       const bob = at[2] && Math.floor(now / 150) % 2 ? -1 : 0;
-      g.drawImage(this.scene.figure(o), o.x + at[0], o.y + at[1] + bob);
+      const fx = o.x + at[0];
+      const fy = o.y + at[1] + bob;
+      g.drawImage(this.scene.figure(o), fx, fy);
+      this.coverWalker(g, o, at[3], fx, fy);
     }
   }
+
+  /**
+   * People are drawn over the finished picture, so whatever stands in front of
+   * them (a well, a tree, a house) is drawn again over them, clipped to their
+   * outline box: they walk behind things, never on top of them.
+   */
+  private coverWalker(g: CanvasRenderingContext2D, w: SceneObject, d: number, fx: number, fy: number) {
+    const def = w.parts[0].def;
+    const walk = w.walk!;
+    const px = def.x + (walk.axis === 'x' ? d : 0);
+    const py = def.y + (walk.axis === 'y' ? d : 0);
+    // the person's own footprint on the ground (tiles)
+    const f = { x0: px + 0.3, y0: py + 0.3, x1: px + 0.7, y1: py + 0.7 };
+    const feet = this.footprints();
+    let clipped = false;
+    for (let i = 0; i < this.scene.count; i++) {
+      const o = this.scene.obj(i);
+      if (o.ground || o.walk) continue;
+      if (o.x >= fx + w.w || o.x + o.w <= fx || o.y >= fy + w.h || o.y + o.h <= fy) continue;
+      const b = feet.get(o.group);
+      if (!b) continue;
+      const inFront = b.x0 >= f.x1 - 0.02 || b.y0 >= f.y1 - 0.02;
+      if (!inFront) continue;
+      if (!clipped) {
+        g.save();
+        g.beginPath();
+        g.rect(fx, fy, w.w, w.h);
+        g.clip();
+        clipped = true;
+      }
+      for (const p of o.parts) {
+        if (this.placed.has(p.id)) g.drawImage(p.canvas, p.x, p.y);
+        else if (!this.complete && this.stage.has(p.id)) g.drawImage(this.scene.silhouette(p), p.x, p.y);
+      }
+    }
+    if (clipped) g.restore();
+  }
+
+  private feet?: Map<number, { x0: number; y0: number; x1: number; y1: number }>;
+  private footprints() {
+    if (!this.feet) this.feet = new Map(this.scene.level.groups.map((gr) => [gr.id, gr]));
+    return this.feet;
+  }
+
 
   private draw(now: number) {
     const g = this.g;
