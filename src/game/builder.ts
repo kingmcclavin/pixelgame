@@ -22,6 +22,9 @@ export interface LevelOpts {
   chunk?: [number, number];
 }
 
+/** Set to true to make the player lay fields, paths and roads as pieces again. */
+const BUILD_GROUND = false;
+
 const DEFAULT_BUILT = 'pcakftFxd=|+:;TIonRLh';
 
 /** Name of a ground piece from the surfaces it contains. */
@@ -193,7 +196,8 @@ export class LevelBuilder {
   ) {
     this.h = terrain.length;
     this.w = Math.max(...terrain.map((r) => r.length));
-    this.built = opts.built ?? DEFAULT_BUILT;
+    // ground surfaces (fields, paths, roads…) come ready-made: only objects are built
+    this.built = BUILD_GROUND ? (opts.built ?? DEFAULT_BUILT) : '';
     this.base = opts.base ?? 'g';
     let seed = 17;
     for (const c of id) seed = (seed * 131 + c.charCodeAt(0)) >>> 0;

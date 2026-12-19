@@ -68,7 +68,7 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 - Drag a piece up from the tray and drop it where it belongs. A dragged piece is shown at the scene's own scale, so you can match it to the black shape, and it snaps in when you let go. The tray shows five pieces across. A wrong drop is forgiven: the piece flies back to the tray.
 - You can also tap a piece in the tray, then tap the spot where it belongs.
-- Stages follow a natural order: groundwork first (roads, paths, fields, paving), then buildings and trees, then the finishing touches. When a stage is done, the camera glides to the next one. You can pinch out at any time to see the whole map.
+- Roads, paths, fields, lawns and paving are already laid when a level starts: you only build the objects. Stages follow a natural order: buildings and trees first, then the finishing touches. When a stage is done, the camera glides to the next one. You can pinch out at any time to see the whole map.
 - When every piece of an object is in place, it pops into place with a little flash.
 - **Camera:** pinch to zoom, drag with one finger to pan (with a gentle fling), and use the frame button to switch between the whole map and a close-up. The page itself never scrolls.
 - Use **Undo** to remove the last piece and **Hint** (unlimited) to make the selected piece's outline pulse, with an arrow above it.
@@ -102,7 +102,7 @@ src/
 
 ## Adding a level
 
-Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. *Built* surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) start as natural ground. They are cut automatically into ground pieces of 3–7 tiles, each with its own shape, and each of those into jigsaw bits.
+Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. Surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) are drawn ready-made. Setting `BUILD_GROUND = true` in `builder.ts` turns them back into ground pieces the player lays (cut into 3–7-tile shapes, then jigsaw bits).
 
 Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At build time the parts of each object are merged into a single picture (`mergeObjects()` in `builder.ts`), with each primitive tagged as roof (roofs, chimneys, awnings, canopies…) or body; `splitLayers()` in `split.ts` cuts that picture by layer and then into jigsaw bits. Ground pieces are cut the same way. Bits are never smaller than 55 pixels and the cut is seeded by the piece id, so every load gives the same cut. `deps` between objects order them (a statue after its plinth's square), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes. People are added to every level automatically (`populate()` in `builder.ts`): they go on free, walkable tiles, paths and squares first, at least three tiles apart, in the last phase.
 
@@ -110,7 +110,7 @@ Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of r
 // src/game/levels/world1.ts
 function myCottage() {
   const m = new TileMap(12, 10);               // grass everywhere
-  m.rect(5, 6, 1, 4, 'd');                     // a dirt path (becomes ground pieces)
+  m.rect(5, 6, 1, 4, 'd');                     // a dirt path (ready-made)
   m.blob(9, 7, 1.6, 1.2, 'w');                 // a natural pond
   const b = new LevelBuilder('c6', 'My Cottage', 'countryside', m.rows());
   b.phase(1);                                  // structures
