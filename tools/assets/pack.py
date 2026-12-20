@@ -48,14 +48,15 @@ for key, im, lab, m, bb in items:
     row = max(row, h)
 os.makedirs(out, exist_ok=True)
 for f in os.listdir(out):
-    if f.endswith('.png') or f == 'manifest.json':
+    if f.endswith('.png') or f.endswith('.webp') or f == 'manifest.json':
         os.remove(os.path.join(out, f))
 names, lnames = [], []
 for i, (a, l) in enumerate(zip(atlases, labels)):
     used = a.getbbox()
     if used:  # shrink the last sheet to what it holds
         a = a.crop((0, 0, SIZE, used[3])); l = l.crop((0, 0, SIZE, used[3]))
-    n = f'atlas{i}.png'; a.save(os.path.join(out, n), optimize=True); names.append(n)
+    # colours as high-quality WebP (alpha kept lossless): a third of the PNG size
+    n = f'atlas{i}.webp'; a.save(os.path.join(out, n), quality=90, method=6); names.append(n)
     ln = f'labels{i}.png'
     # labels only need one bit: red where a roof is
     Image.merge('LA', (l.getchannel('R'), l.getchannel('A'))).save(os.path.join(out, ln), optimize=True); lnames.append(ln)

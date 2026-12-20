@@ -81,8 +81,6 @@ export class GameController {
 
   private canvas: HTMLCanvasElement;
   private g: CanvasRenderingContext2D;
-  private cache: HTMLCanvasElement;
-  private cg: CanvasRenderingContext2D;
   private cacheDirty = true;
   private dirty = true;
   private dpr = 1;
@@ -152,10 +150,6 @@ export class GameController {
     this.canvas.className = 'game-canvas';
     container.appendChild(this.canvas);
     this.g = this.canvas.getContext('2d')!;
-    this.cache = document.createElement('canvas');
-    this.cache.width = this.scene.bounds.w;
-    this.cache.height = this.scene.bounds.h;
-    this.cg = this.cache.getContext('2d')!;
     this.recompute(false);
     this.bindInput();
     this.ro = new ResizeObserver(() => this.resize());
@@ -735,17 +729,17 @@ export class GameController {
     this.selected = d.kind;
     const sample = this.inventory.find((i) => i.kind === d.kind)?.sample;
     if (!sample) return;
-    const spr = sample;
+    const hi = this.scene.hiOf(sample);
     const el = document.createElement('canvas');
-    el.width = spr.w;
-    el.height = spr.h;
-    el.getContext('2d')!.drawImage(spr.canvas, 0, 0);
+    el.width = hi.canvas.width;
+    el.height = hi.canvas.height;
+    el.getContext('2d')!.drawImage(hi.canvas, 0, 0);
     el.className = 'drag-ghost';
     // true scene scale, so it reads as part of the world while aiming
     const scale = this.s;
     d.scale = scale;
-    el.style.width = spr.w * scale + 'px';
-    el.style.height = spr.h * scale + 'px';
+    el.style.width = hi.w * scale + 'px';
+    el.style.height = hi.h * scale + 'px';
     document.body.appendChild(el);
     d.el = el;
     d.itemEl.classList.add('dragging');
@@ -767,8 +761,9 @@ export class GameController {
     if (!sample) return;
     const spr = sample;
     const [gx, gy] = this.ghostCenterScreen();
-    const left = gx - spr.cx * d.scale;
-    const top = gy - spr.cy * d.scale;
+    const hi = this.scene.hiOf(spr);
+    const left = gx - (spr.cx - hi.x) * d.scale;
+    const top = gy - (spr.cy - hi.y) * d.scale;
     d.el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
     const r = this.canvas.getBoundingClientRect();
     const [wx, wy] = this.screenToWorld(gx - r.left, gy - r.top);
@@ -910,17 +905,17 @@ export class GameController {
       this.dirty = true;
     }
     if (!this.dirty && !this.cacheDirty) return;
-    if (this.cacheDirty) this.drawCache(now);
+    if (this.cacheDirty) this.updateLive();
     this.draw(now);
     this.dirty = false;
   }
 
-  private drawCache(now: number) {
-    const g = this.cg;
-    const b = this.scene.bounds;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, b.w, b.h);
-    g.setTransform(1, 0, 0, 1, -b.x, -b.y);
+  /** Sharp picture of a part, for the tray. */
+  pieceImage(p: Part) {
+    return this.scene.hiOf(p);
+  }
+
+  private updateLive() {
     // finished people (their pop is over) leave the still picture and walk about on top
     this.live = new Set(
       this.walkers.filter((i) => {
@@ -928,7 +923,6 @@ export class GameController {
         return this.scene.isDone(o, this.placed) && !this.anims.has('o' + o.group) && !o.parts.some((p) => this.anims.has(p.id));
       }),
     );
-    this.scene.draw(g, { placed: this.placed, shadows: this.complete ? undefined : this.stage, anims: this.anims, now, live: this.live });
     this.cacheDirty = false;
   }
 
@@ -962,8 +956,9 @@ export class GameController {
       const bob = at[2] && Math.floor(now / 150) % 2 ? -1 : 0;
       const fx = o.x + at[0];
       const fy = o.y + at[1] + bob;
-      g.drawImage(this.scene.figure(o), fx, fy);
-      this.coverWalker(g, o, at[3], fx, fy);
+      if (still) g.drawImage(this.scene.figure(o), fx, fy);
+      else this.scene.drawFigure(g, o, fx, fy);
+      this.coverWalker(g, o, at[3], fx, fy, !still);
     }
   }
 
@@ -972,7 +967,7 @@ export class GameController {
    * them (a well, a tree, a house) is drawn again over them, clipped to their
    * outline box: they walk behind things, never on top of them.
    */
-  private coverWalker(g: CanvasRenderingContext2D, w: SceneObject, d: number, fx: number, fy: number) {
+  private coverWalker(g: CanvasRenderingContext2D, w: SceneObject, d: number, fx: number, fy: number, hi: boolean) {
     const def = w.parts[0].def;
     const walk = w.walk!;
     const px = def.x + (walk.axis === 'x' ? d : 0);
@@ -997,8 +992,8 @@ export class GameController {
         clipped = true;
       }
       for (const p of o.parts) {
-        if (this.placed.has(p.id)) g.drawImage(p.canvas, p.x, p.y);
-        else if (!this.complete && this.stage.has(p.id)) g.drawImage(this.scene.silhouette(p), p.x, p.y);
+        if (this.placed.has(p.id)) this.scene.drawPart(g, p, hi);
+        else if (!this.complete && this.stage.has(p.id)) this.scene.drawSilhouette(g, p, hi);
       }
     }
     if (clipped) g.restore();
@@ -1021,9 +1016,12 @@ export class GameController {
     const ox = Math.round(this.tx * this.dpr);
     const oy = Math.round(this.ty * this.dpr);
     g.setTransform(k, 0, 0, k, ox, oy);
-    g.drawImage(this.cache, 0, 0);
     const b = this.scene.bounds;
     g.translate(-b.x, -b.y);
+    const [vx0, vy0] = this.screenToWorld(0, 0);
+    const [vx1, vy1] = this.screenToWorld(this.W, this.H);
+    const view = { x: vx0 - 8, y: vy0 - 8, w: vx1 - vx0 + 16, h: vy1 - vy0 + 16 };
+    this.scene.draw(g, { placed: this.placed, shadows: this.complete ? undefined : this.stage, anims: this.anims, now, live: this.live, hi: true, view });
     // water glints
     if (this.scene.water.length) {
       const tt = Math.floor(now / 120);
@@ -1044,7 +1042,7 @@ export class GameController {
       const p = this.scene.part(this.hint.id)!;
       const [cx] = this.scene.center(p);
       g.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(now / 220));
-      g.drawImage(this.scene.silhouette(p, 0xffffffff), p.x, p.y);
+      this.scene.drawSilhouette(g, p, true, 0xffffffff);
       g.globalAlpha = 1;
       const ay = p.y - 4 - Math.abs(Math.sin(now / 160)) * 6;
       drawArrow(g, Math.round(cx), Math.round(ay));
@@ -1067,13 +1065,13 @@ export class GameController {
 
   /** Render the current state to an image (for thumbnails). */
   snapshot(): HTMLCanvasElement {
-    if (!this.live.size) return this.cache;
+    const b = this.scene.bounds;
     const c = document.createElement('canvas');
-    c.width = this.cache.width;
-    c.height = this.cache.height;
+    c.width = b.w;
+    c.height = b.h;
     const g = c.getContext('2d')!;
-    g.drawImage(this.cache, 0, 0);
-    g.translate(-this.scene.bounds.x, -this.scene.bounds.y);
+    g.translate(-b.x, -b.y);
+    this.scene.draw(g, { placed: this.placed, shadows: this.complete ? undefined : this.stage, anims: new Map(), now: 0, live: this.live });
     this.drawWalkers(g, 0, true);
     return c;
   }

@@ -1,8 +1,8 @@
-import { modelBounds, projX, projY, type Sprite } from '../engine/raster';
+import { modelBounds, projX, projY, RES, type HiImage, type Sprite } from '../engine/raster';
 import { getSprite } from '../engine/sprites';
 import { splitLayers, splitSprite } from './split';
 import { waterTiles } from './terrain';
-import { paintGround } from './kenney/ground';
+import { drawGround, paintGround } from './kenney/ground';
 import { imgBounds, imgSprite } from './kenney/atlas';
 import type { LevelDef, PieceDef } from './types';
 
@@ -35,6 +35,9 @@ export interface Part {
   cy: number;
   /** Bounds of the opaque pixels, local to (x, y). */
   box: Rect;
+  /** RES× picture of the part (made on first use) and, for a part's biggest bit, its contact shadow */
+  hi?: HiImage;
+  sh?: HiImage;
 }
 
 /** One object of the level (a house, a tree, a car…) made of several parts. */
@@ -64,6 +67,10 @@ export interface DrawState {
   now: number;
   /** objects drawn live on top (people walking about), skipped here */
   live?: Set<number>;
+  /** draw the sharp RES× pictures (on screen) instead of the 1× ones (thumbnails) */
+  hi?: boolean;
+  /** world rectangle in view: anything outside is skipped */
+  view?: Rect;
 }
 
 /** Typical piece size in pixels (at 1×): big faces are cut into bits about this big. */
@@ -286,10 +293,222 @@ export class Scene {
     return placed === 'all' || o.parts.every((s) => placed.has(s.id));
   }
 
+  private hiGround?: HiImage[];
+
+  /** The ground at RES×, in chunks small enough for a phone's canvas limits. */
+  private groundHi(): HiImage[] {
+    if (this.hiGround) return this.hiGround;
+    const t = this.terrain;
+    const flat = this.level.pieces.filter((p) => p.ground).sort((a, b) => a.x + a.y - (b.x + b.y));
+    const C = Math.floor(2040 / RES);
+    const out: HiImage[] = [];
+    for (let cy = 0; cy < t.h; cy += C)
+      for (let cx = 0; cx < t.w; cx += C) {
+        const w = Math.min(C, t.w - cx);
+        const h = Math.min(C, t.h - cy);
+        const canvas = document.createElement('canvas');
+        canvas.width = w * RES;
+        canvas.height = h * RES;
+        const g = canvas.getContext('2d')!;
+        g.imageSmoothingQuality = 'high';
+        g.setTransform(RES, 0, 0, RES, -(t.ox + cx) * RES, -(t.oy + cy) * RES);
+        drawGround(g, this.level);
+        for (const p of flat) {
+          const s = this.sprite(p);
+          const x = Math.round(projX(p.x, p.y)) + s.ox;
+          const y = Math.round(projY(p.x, p.y, p.z)) + s.oy;
+          const hi = s.hi?.();
+          if (!hi) {
+            g.drawImage(s.canvas, x, y);
+            continue;
+          }
+          if (hi.shadow) g.drawImage(hi.shadow.canvas, x + hi.shadow.x, y + hi.shadow.y, hi.shadow.w, hi.shadow.h);
+          g.drawImage(hi.canvas, x, y, s.w, s.h);
+        }
+        out.push({ canvas, x: t.ox + cx, y: t.oy + cy, w, h });
+      }
+    this.hiGround = out;
+    return out;
+  }
+
+  /** The sharp picture of a part (made, with its siblings, on first use). */
+  hiOf(p: Part): HiImage {
+    if (p.hi) return p.hi;
+    const o = this.obj(p.obj);
+    const sibs = o.parts.filter((q) => q.def === p.def);
+    const s = this.sprite(p.def);
+    const made = s.hi?.();
+    if (!made) {
+      for (const q of sibs) q.hi = { canvas: q.canvas, x: 0, y: 0, w: q.w, h: q.h };
+      return p.hi!;
+    }
+    const W = s.w;
+    const H = s.h;
+    const N = W * H;
+    // which bit owns each 1× pixel; the soft rim just outside the mask goes to its neighbour
+    const owner = new Int16Array(N).fill(-1);
+    sibs.forEach((q, k) => {
+      for (let i = 0; i < N; i++) if (q.mask[i]) owner[i] = k;
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      const prev = owner.slice();
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++) {
+          const i = y * W + x;
+          if (prev[i] >= 0) continue;
+          for (let dy = -1; dy <= 1 && owner[i] < 0; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+              const n = prev[ny * W + nx];
+              if (n >= 0) {
+                owner[i] = n;
+                break;
+              }
+            }
+        }
+    }
+    const HW = made.canvas.width;
+    const src = new Uint32Array(made.canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, HW, made.canvas.height).data.buffer);
+    sibs.forEach((q, k) => {
+      let x0 = W;
+      let y0 = H;
+      let x1 = -1;
+      let y1 = -1;
+      for (let i = 0; i < N; i++)
+        if (owner[i] === k) {
+          const x = i % W;
+          const y = (i / W) | 0;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      if (x1 < 0) {
+        x0 = y0 = 0;
+        x1 = y1 = 0;
+      }
+      // one 1× pixel of slack: bits overlap their neighbours a hair, so no seams show between them
+      x0 = Math.max(0, x0 - 1);
+      y0 = Math.max(0, y0 - 1);
+      x1 = Math.min(W - 1, x1 + 1);
+      y1 = Math.min(H - 1, y1 + 1);
+      const bw = x1 - x0 + 1;
+      const bh = y1 - y0 + 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = bw * RES;
+      canvas.height = bh * RES;
+      const g = canvas.getContext('2d')!;
+      const img = g.createImageData(canvas.width, canvas.height);
+      const d = new Uint32Array(img.data.buffer);
+      const HH = made.canvas.height;
+      const own = (sx: number, sy: number) => (sx < 0 || sy < 0 || sx >= HW || sy >= HH ? -1 : owner[((sy / RES) | 0) * W + ((sx / RES) | 0)]);
+      for (let Y = 0; Y < canvas.height; Y++) {
+        const sy = y0 * RES + Y;
+        for (let X = 0; X < canvas.width; X++) {
+          const sx = x0 * RES + X;
+          const o = own(sx, sy);
+          if (o < 0) continue;
+          // its own pixels, plus a one-pixel overlap onto a neighbouring bit
+          if (o === k || own(sx - 1, sy) === k || own(sx + 1, sy) === k || own(sx, sy - 1) === k || own(sx, sy + 1) === k) d[Y * canvas.width + X] = src[sy * HW + sx];
+        }
+      }
+      g.putImageData(img, 0, 0);
+      q.hi = { canvas, x: x0, y: y0, w: bw, h: bh };
+      // the contact shadow goes with the biggest bit, as in the 1× picture
+      if (k === 0) q.sh = made.shadow;
+    });
+    return p.hi!;
+  }
+
+  /** Draw one part at its place (offset by dx, dy). */
+  drawPart(g: CanvasRenderingContext2D, p: Part, hi: boolean, dx = 0, dy = 0) {
+    if (!hi) {
+      g.drawImage(p.canvas, p.x + dx, p.y + dy);
+      return;
+    }
+    const h = this.hiOf(p);
+    if (p.sh) g.drawImage(p.sh.canvas, p.x + p.sh.x + dx, p.y + p.sh.y + dy, p.sh.w, p.sh.h);
+    g.drawImage(h.canvas, p.x + h.x + dx, p.y + h.y + dy, h.w, h.h);
+  }
+
+  private silHi = new Map<string, HTMLCanvasElement>();
+
+  /** Draw a part's flat silhouette (black for the stage outlines, white for hints). */
+  drawSilhouette(g: CanvasRenderingContext2D, p: Part, hi: boolean, color = 0xff1a141c) {
+    if (!hi) {
+      g.drawImage(this.silhouette(p, color), p.x, p.y);
+      return;
+    }
+    const h = this.hiOf(p);
+    const key = p.id + ':' + color;
+    let c = this.silHi.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = h.canvas.width;
+      c.height = h.canvas.height;
+      const sg = c.getContext('2d')!;
+      sg.drawImage(h.canvas, 0, 0);
+      sg.globalCompositeOperation = 'source-in';
+      sg.fillStyle = `rgb(${color & 255},${(color >> 8) & 255},${(color >> 16) & 255})`;
+      sg.fillRect(0, 0, c.width, c.height);
+      this.silHi.set(key, c);
+    }
+    g.drawImage(c, p.x + h.x, p.y + h.y, h.w, h.h);
+  }
+
+  private figHi = new Map<number, HTMLCanvasElement>();
+
+  /** The whole finished object as one sharp image (people walking about), drawn at o.x, o.y. */
+  drawFigure(g: CanvasRenderingContext2D, o: SceneObject, x: number, y: number) {
+    let c = this.figHi.get(o.index);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = o.w * RES;
+      c.height = o.h * RES;
+      const fg = c.getContext('2d')!;
+      fg.imageSmoothingQuality = 'high';
+      fg.setTransform(RES, 0, 0, RES, -o.x * RES, -o.y * RES);
+      for (const p of o.parts) this.drawPart(fg, p, true);
+      this.figHi.set(o.index, c);
+    }
+    g.drawImage(c, x, y, o.w, o.h);
+  }
+
+  private flashHi = new Map<number, HTMLCanvasElement>();
+
+  private flashOf(o: SceneObject, hi: boolean): [HTMLCanvasElement, number] {
+    if (!hi) return [this.flash(o), 1];
+    let c = this.flashHi.get(o.index);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = o.w * RES;
+      c.height = o.h * RES;
+      const fg = c.getContext('2d')!;
+      fg.setTransform(RES, 0, 0, RES, -o.x * RES, -o.y * RES);
+      for (const p of o.parts) {
+        const h = this.hiOf(p);
+        fg.drawImage(h.canvas, p.x + h.x, p.y + h.y, h.w, h.h);
+      }
+      fg.setTransform(1, 0, 0, 1, 0, 0);
+      fg.globalCompositeOperation = 'source-in';
+      fg.fillStyle = '#fff';
+      fg.fillRect(0, 0, c.width, c.height);
+      this.flashHi.set(o.index, c);
+    }
+    return [c, RES];
+  }
+
   /** Draw the scene into a context whose origin is the world screen origin. */
   draw(g: CanvasRenderingContext2D, st: DrawState) {
+    const hi = !!st.hi;
+    const v = st.view;
+    const seen = (x: number, y: number, w: number, h: number) => !v || (x < v.x + v.w && x + w > v.x && y < v.y + v.h && y + h > v.y);
     const t = this.terrain;
-    g.drawImage(t.canvas, t.ox, t.oy);
+    if (hi) {
+      for (const c of this.groundHi()) if (seen(c.x, c.y, c.w, c.h)) g.drawImage(c.canvas, c.x, c.y, c.w, c.h);
+    } else g.drawImage(t.canvas, t.ox, t.oy);
     const all = st.placed === 'all';
     // black shapes go underneath the placed pieces of their layer (ground, then objects),
     // so a piece you have placed is never hidden by one
@@ -297,7 +516,9 @@ export class Scene {
       if (all || !st.shadows) return;
       for (let i = 0; i < this.specs.length; i++) {
         if (this.specs[i].ground !== ground) continue;
-        for (const p of this.obj(i).parts) if (st.shadows.has(p.id) && !(st.placed as Set<string>).has(p.id)) g.drawImage(this.silhouette(p), p.x, p.y);
+        const o = this.obj(i);
+        if (!seen(o.x, o.y, o.w, o.h)) continue;
+        for (const p of o.parts) if (st.shadows.has(p.id) && !(st.placed as Set<string>).has(p.id)) this.drawSilhouette(g, p, hi);
       }
     };
     shapes(true);
@@ -309,22 +530,23 @@ export class Scene {
       }
       const o = this.obj(i);
       if (st.live?.has(i)) continue;
+      if (!seen(o.x, o.y - 48, o.w, o.h + 64)) continue;
       for (const p of o.parts) {
         if (!all && !(st.placed as Set<string>).has(p.id)) continue;
         const start = st.anims.get(p.id);
         if (start !== undefined) {
           const k = Math.min(1, (st.now - start) / DROP_MS);
-          const dy = Math.round((1 - easeOutBack(k)) * (o.ground ? -16 : -44));
+          const dy = (1 - easeOutBack(k)) * (o.ground ? -16 : -44);
           g.globalAlpha = Math.min(1, 0.35 + k * 1.5);
-          g.drawImage(p.canvas, p.x, p.y + dy);
+          this.drawPart(g, p, hi, 0, hi ? dy : Math.round(dy));
           g.globalAlpha = 1;
-        } else g.drawImage(p.canvas, p.x, p.y);
+        } else this.drawPart(g, p, hi);
       }
       const pop = st.anims.get('o' + o.group);
       if (pop !== undefined && st.now >= pop) {
         const k = Math.min(1, (st.now - pop) / POP_MS);
         g.globalAlpha = Math.max(0, 0.7 * (1 - k) * (1 - k));
-        g.drawImage(this.flash(o), o.x, o.y);
+        g.drawImage(this.flashOf(o, hi)[0], o.x, o.y, o.w, o.h);
         g.globalAlpha = 1;
       }
     }

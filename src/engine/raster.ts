@@ -11,6 +11,20 @@ import { bayer } from './noise';
 export const TW = 64; // tile width px
 export const TH = 32; // tile height px
 export const ZU = 32; // px per z unit (must equal TH for the ray casting)
+/**
+ * Screen pictures are kept at RES× the world's 1× pixels, so they stay sharp on
+ * phone screens and when zoomed in (masks and hit tests stay at 1×).
+ */
+export const RES = typeof devicePixelRatio === 'number' && devicePixelRatio > 2 ? 3 : 2;
+
+/** A RES× picture and where it sits, in 1× pixels. */
+export interface HiImage {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export function projX(x: number, y: number): number {
   return (x - y) * (TW / 2);
@@ -38,6 +52,8 @@ export interface Sprite {
   /** primitive index per pixel (-1 = none) and face id, used to cut objects into component pieces */
   pid?: Int16Array;
   fid?: Int8Array;
+  /** the same picture at RES×: the object alone (same frame as `canvas`), and its shadow */
+  hi?: () => { canvas: HTMLCanvasElement; shadow?: HiImage };
 }
 
 // ---------- ray / primitive intersection -------------------------------------

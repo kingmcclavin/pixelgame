@@ -13,5 +13,6 @@ fi
 npx esbuild tools/assets/collect.ts --bundle --platform=node --format=cjs --outfile="$WORK/collect.cjs" --log-level=warning
 node "$WORK/collect.cjs" "$WORK/survey/meta.json" "$WORK/jobs.json"
 rm -rf "$WORK/render"
-node tools/assets/render.cjs "$KITS" "$WORK/jobs.json" "$WORK/render" 64
-python3 -I tools/assets/pack.py "$WORK/jobs.json" "$WORK/render" public/assets/kenney 64
+# sprites are drawn at 3× (192 px per tile) so they stay sharp on phone screens and zoomed in
+node tools/assets/render.cjs "$KITS" "$WORK/jobs.json" "$WORK/render" 192
+python3 -I tools/assets/pack.py "$WORK/jobs.json" "$WORK/render" public/assets/kenney 192

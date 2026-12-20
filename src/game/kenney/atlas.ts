@@ -2,7 +2,7 @@
  * Loads the Kenney sprite atlases and turns a piece's models into one sprite
  * (with a mask, and for houses a walls / roof label per pixel).
  */
-import { projX, projY, type Sprite } from '../../engine/raster';
+import { projX, projY, RES, TW, type Sprite } from '../../engine/raster';
 import type { ImgItem, PieceDef } from '../types';
 import { parseKey, setFootSource, turnFoot, type Manifest, type SpriteMeta } from './catalog';
 
@@ -77,12 +77,15 @@ function place(items: ImgItem[]): { list: Placed[]; x0: number; y0: number; x1: 
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
+  // the sheets are drawn larger than the game's 1× pixels (manifest.tile px per tile)
+  const q = TW / (manifest?.tile ?? TW);
   const list = order.map((it) => {
     const m = meta(it.key);
-    const sx = projX(it.x, it.y) - m.ax * it.k;
-    const sy = projY(it.x, it.y, it.z) - m.ay * it.k;
-    const w = m.w * it.k;
-    const h = m.h * it.k;
+    const k = it.k * q;
+    const sx = projX(it.x, it.y) - m.ax * k;
+    const sy = projY(it.x, it.y, it.z) - m.ay * k;
+    const w = m.w * k;
+    const h = m.h * k;
     x0 = Math.min(x0, sx);
     y0 = Math.min(y0, sy);
     x1 = Math.max(x1, sx + w);
@@ -148,8 +151,55 @@ export function imgSprite(def: PieceDef): Sprite {
   }
   // contact shadows go underneath, outside the mask
   g.globalCompositeOperation = 'destination-over';
-  g.fillStyle = 'rgba(30, 50, 40, 0.2)';
-  for (const p of list) {
+  shadows(g, list, ox, oy);
+  g.globalCompositeOperation = 'source-over';
+  const s: Sprite = { canvas, ox, oy, w: W, h: H, mask, cx: mc ? mx / mc : W / 2, cy: mc ? my / mc : H / 2, pid, hi: () => imgHi(list, ox, oy, W, H) };
+  cache.set(def.kind, s);
+  return s;
+}
+
+/**
+ * The same picture at RES× for drawing on screen: the models alone, and their
+ * contact shadows on a separate canvas (cropped; position in 1× pixels).
+ */
+function imgHi(list: Placed[], ox: number, oy: number, W: number, H: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(W * RES);
+  canvas.height = Math.ceil(H * RES);
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  g.scale(RES, RES);
+  for (const p of list) g.drawImage(atlases[p.m.a], p.m.x, p.m.y, p.m.w, p.m.h, p.sx - ox, p.sy - oy, p.w, p.h);
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [X, Y] of shadowPts(list, ox, oy).flat()) {
+    x0 = Math.min(x0, X);
+    y0 = Math.min(y0, Y);
+    x1 = Math.max(x1, X);
+    y1 = Math.max(y1, Y);
+  }
+  let shadow: { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number } | undefined;
+  if (x1 > x0) {
+    const sx = Math.floor(x0) - 1;
+    const sy = Math.floor(y0) - 1;
+    const sw = Math.ceil(x1) + 1 - sx;
+    const sh = Math.ceil(y1) + 1 - sy;
+    const sc = document.createElement('canvas');
+    sc.width = sw * RES;
+    sc.height = sh * RES;
+    const sg = sc.getContext('2d')!;
+    sg.scale(RES, RES);
+    shadows(sg, list, ox + sx, oy + sy);
+    shadow = { canvas: sc, x: sx, y: sy, w: sw, h: sh };
+  }
+  return { canvas, shadow };
+}
+
+function shadowPts(list: Placed[], ox: number, oy: number): [number, number][][] {
+  return list.map((p) => {
     const [fx0, fy0, fx1, fy1] = p.it.f;
     const zb = p.it.z + p.m.z0 * p.it.k; // ground under the item
     const pad = 0.06;
@@ -159,18 +209,16 @@ export function imgSprite(def: PieceDef): Sprite {
       [fx1 + pad, fy1 + pad],
       [fx0 - pad, fy1 + pad],
     ];
+    return pts.map(([x, y]) => [projX(x, y) - ox, projY(x, y, zb) - oy] as [number, number]);
+  });
+}
+
+function shadows(g: CanvasRenderingContext2D, list: Placed[], ox: number, oy: number) {
+  g.fillStyle = 'rgba(30, 50, 40, 0.2)';
+  for (const pts of shadowPts(list, ox, oy)) {
     g.beginPath();
-    pts.forEach(([x, y], k) => {
-      const X = projX(x, y) - ox;
-      const Y = projY(x, y, zb) - oy;
-      if (k) g.lineTo(X, Y);
-      else g.moveTo(X, Y);
-    });
+    pts.forEach(([X, Y], k) => (k ? g.lineTo(X, Y) : g.moveTo(X, Y)));
     g.closePath();
     g.fill();
   }
-  g.globalCompositeOperation = 'source-over';
-  const s: Sprite = { canvas, ox, oy, w: W, h: H, mask, cx: mc ? mx / mc : W / 2, cy: mc ? my / mc : H / 2, pid };
-  cache.set(def.kind, s);
-  return s;
 }

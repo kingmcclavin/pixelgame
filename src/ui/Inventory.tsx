@@ -9,40 +9,23 @@ const PieceIcon = memo(function PieceIcon({ ctrl, item }: { ctrl: GameController
     const c = ref.current;
     if (!c) return;
     const s = item.sample;
-    // crop to the shard's opaque pixels
-    let x0 = s.w;
-    let y0 = s.h;
-    let x1 = 0;
-    let y1 = 0;
-    for (let y = 0; y < s.h; y++)
-      for (let x = 0; x < s.w; x++)
-        if (s.mask[y * s.w + x]) {
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-        }
-    if (x1 < x0) {
-      x0 = 0;
-      y0 = 0;
-      x1 = s.w - 1;
-      y1 = s.h - 1;
-    }
-    const w = x1 - x0 + 1;
-    const h = y1 - y0 + 1;
-    c.width = w;
-    c.height = h;
-    const g = c.getContext('2d')!;
-    g.drawImage(s.canvas, x0, y0, w, h, 0, 0, w, h);
-    // blank out shadow pixels inside the crop
-    const img = g.getImageData(0, 0, w, h);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) if (!s.mask[(y + y0) * s.w + x + x0]) img.data[(y * w + x) * 4 + 3] = 0;
-    g.putImageData(img, 0, 0);
-    let k = Math.min(BOX / w, BOX / h);
+    const hi = ctrl.pieceImage(s);
+    // crop to the piece's opaque pixels (1× box), drawn from the sharp picture
+    const bx = s.box;
+    let k = Math.min(BOX / bx.w, BOX / bx.h);
     if (k > 1) k = Math.min(Math.floor(k * 2) / 2, 4);
-    c.style.width = w * k + 'px';
-    c.style.height = h * k + 'px';
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const cw = Math.max(1, Math.round(bx.w * k * dpr));
+    const chh = Math.max(1, Math.round(bx.h * k * dpr));
+    c.width = cw;
+    c.height = chh;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    const r = hi.canvas.width / hi.w; // picture px per 1× px
+    g.drawImage(hi.canvas, (bx.x - hi.x) * r, (bx.y - hi.y) * r, bx.w * r, bx.h * r, 0, 0, cw, chh);
+    c.style.width = bx.w * k + 'px';
+    c.style.height = bx.h * k + 'px';
   }, [ctrl, item.sample]);
   return <canvas ref={ref} />;
 });

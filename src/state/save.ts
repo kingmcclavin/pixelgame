@@ -28,7 +28,7 @@ export interface SaveData {
 }
 
 /** Bump when pieces change shape: in-progress levels restart, finished ones stay. */
-export const LAYOUT = 5;
+export const LAYOUT = 6;
 
 export const DEFAULT_SETTINGS: Settings = {
   music: 0.55,

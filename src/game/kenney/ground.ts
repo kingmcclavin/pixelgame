@@ -51,26 +51,46 @@ function shade(hex: string, k: number) {
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
-export function paintGround(level: LevelDef): Sprite {
+/** The 1× frame of the level's ground: top-left and size in world pixels. */
+export function groundFrame(level: LevelDef) {
   const { w, h } = level;
-  const ch = (x: number, y: number) => level.terrain[y]?.[x] ?? ' ';
-  const hz = (x: number, y: number) => {
-    const c = ch(x, y);
-    if (c === ' ') return -Infinity;
-    const d = level.heights?.[y]?.[x];
-    return (d && d >= '0' && d <= '9' ? +d * 0.25 : 0) + groundOffset(c);
-  };
+  const hz = heightOf(level);
   let top = Infinity;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) top = Math.min(top, projY(x, y, Math.max(0, hz(x, y))));
   const ox = Math.floor(projX(0, h)) - 2;
   const oy = Math.floor(top) - 2;
   const W = Math.ceil(projX(w, 0)) - ox + 2;
   const H = Math.ceil(projY(w, h, BASE_Z)) - oy + 2;
+  return { ox, oy, w: W, h: H };
+}
+
+function heightOf(level: LevelDef) {
+  return (x: number, y: number) => {
+    const c = level.terrain[y]?.[x] ?? ' ';
+    if (c === ' ') return -Infinity;
+    const d = level.heights?.[y]?.[x];
+    return (d && d >= '0' && d <= '9' ? +d * 0.25 : 0) + groundOffset(c);
+  };
+}
+
+/** The ground at 1×, as one picture. */
+export function paintGround(level: LevelDef): Sprite {
+  const f = groundFrame(level);
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = f.w;
+  canvas.height = f.h;
   const g = canvas.getContext('2d')!;
-  const P = (x: number, y: number, z: number): [number, number] => [projX(x, y) - ox, projY(x, y, z) - oy];
+  g.translate(-f.ox, -f.oy);
+  drawGround(g, level);
+  return { canvas, ox: f.ox, oy: f.oy, w: f.w, h: f.h, mask: new Uint8Array(0), cx: f.w / 2, cy: f.h / 2 };
+}
+
+/** Paint the ground into a context whose origin is the world origin (any scale). */
+export function drawGround(g: CanvasRenderingContext2D, level: LevelDef) {
+  const { w, h } = level;
+  const ch = (x: number, y: number) => level.terrain[y]?.[x] ?? ' ';
+  const hz = heightOf(level);
+  const P = (x: number, y: number, z: number): [number, number] => [projX(x, y), projY(x, y, z)];
   const poly = (pts: [number, number][], fill: string) => {
     g.beginPath();
     pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
@@ -102,7 +122,6 @@ export function paintGround(level: LevelDef): Sprite {
     poly([P(x, y, z), P(x + 1, y, z), P(x + 1, y + 1, z), P(x, y + 1, z)], look.top);
     marks(g, c, x, y, z, P, ch);
   }
-  return { canvas, ox, oy, w: W, h: H, mask: new Uint8Array(0), cx: W / 2, cy: H / 2 };
 }
 
 type Proj = (x: number, y: number, z: number) => [number, number];
