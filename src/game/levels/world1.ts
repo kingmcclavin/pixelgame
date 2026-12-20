@@ -1,9 +1,9 @@
 import { LevelBuilder } from '../builder';
 import { TileMap } from '../tilemap';
-import { barn, house, silo, stall, well, windmill } from '../prefabs/buildings';
-import { bench, bush, fence, flowerbed, hedge, lilypads, pine, rock, tree } from '../prefabs/nature';
-import { animal, car, haybale, scarecrow, tractor, trough } from '../prefabs/props';
-import { beehives, bridge, church, coop, cropRow, greenhouse, hayCart, mailbox, phoneBox, picnicTable, reeds, shed, signpost, wheelbarrow, woodpile } from '../prefabs/extras';
+import { barn, house, silo, stall, well, windmill } from '../prefabs/kenney';
+import { bench, bush, fence, flowerbed, hedge, lilypads, pine, rock, tree } from '../prefabs/kenney';
+import { animal, car, haybale, scarecrow, tractor, trough } from '../prefabs/kenney';
+import { beehives, bridge, church, coop, cropRow, greenhouse, hayCart, mailbox, phoneBox, picnicTable, reeds, shed, signpost, wheelbarrow, woodpile } from '../prefabs/kenney';
 import type { LevelEntry } from '../types';
 
 const W = 'countryside';

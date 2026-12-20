@@ -1,12 +1,11 @@
-/** Dev-only: renders the app icon from the game's own sprite engine. */
+/** Dev-only: renders the app icon from the game's own sprites (call once the Kenney atlases are loaded). */
 import { LevelBuilder } from '../game/builder';
 import { Scene } from '../game/scene';
-import { house } from '../game/prefabs/buildings';
-import { tree, pine } from '../game/prefabs/nature';
+import { house, tree, pine } from '../game/prefabs/kenney';
 
 function makeIcon(size: number, maskable: boolean): string {
   const b = new LevelBuilder('icon', 'Icon', 'x', ['gggg', 'gggg', 'gggg', 'gggg']);
-  house(b, 1, 1, { w: 2, d: 2, roof: 'roofRed', windows: 1 });
+  house(b, 1, 1, { w: 2, d: 2, roof: 'roofRed' });
   tree(b, 3, 0, 'round', { s: 0.9 });
   pine(b, 0, 3, { s: 0.9 });
   const lv = b.build();

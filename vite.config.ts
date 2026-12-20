@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 /**
@@ -20,6 +20,8 @@ function serviceWorker(): Plugin {
         'icons/apple-touch-icon.png',
         'icons/maskable-512.png',
         'icons/favicon.png',
+        // Kenney sprite atlases
+        ...readdirSync('public/assets/kenney').map((f) => `assets/kenney/${f}`),
       ];
       const all = ['./', ...files, ...publicFiles];
       const hash = createHash('sha1').update(all.join('|') + Date.now()).digest('hex').slice(0, 10);

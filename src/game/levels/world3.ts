@@ -2,10 +2,10 @@ import { LevelBuilder } from '../builder';
 import { TileMap } from '../tilemap';
 import { M, PX } from '../../engine/shapes';
 import type { Prim } from '../../engine/model';
-import { block, gazebo, house, stall } from '../prefabs/buildings';
-import { bench, bush, flowerbed, hedge, lamp, lilypads, pine, rock, tree } from '../prefabs/nature';
-import { balloonCart, boat, car, carousel, coasterCar, coasterLoop, ferrisWheel, flagPole, floodlight, fountain, funbox, gantry, goal, golfFlag, grandstand, halfpipe, kiosk, rail, ramp, scoreboard, tireStack, wall } from '../prefabs/props';
-import { bridge, cafeTable, parkedCar, picnicTable, reeds, shed, signpost, tent } from '../prefabs/extras';
+import { block, gazebo, house, stall } from '../prefabs/kenney';
+import { bench, bush, flowerbed, hedge, lamp, lilypads, pine, rock, tree } from '../prefabs/kenney';
+import { balloonCart, boat, car, carousel, coasterCar, coasterLoop, ferrisWheel, flagPole, floodlight, fountain, funbox, gantry, goal, golfFlag, grandstand, halfpipe, kiosk, rail, ramp, scoreboard, tireStack, wall } from '../prefabs/kenney';
+import { bridge, cafeTable, parkedCar, picnicTable, reeds, shed, signpost, tent } from '../prefabs/kenney';
 import { sidewalks } from './citykit';
 import type { LevelEntry } from '../types';
 

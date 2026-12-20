@@ -1,9 +1,9 @@
 import { LevelBuilder } from '../builder';
 import { TileMap } from '../tilemap';
-import { block, gazebo, house, stall } from '../prefabs/buildings';
-import { bench, bush, flowerbed, hedge, lamp, lilypads, pine, rock, tree } from '../prefabs/nature';
-import { balloonCart, busStop, canopy, car, clockTower, fountain, hydrant, kiosk, planter, platform, statue, trafficLight, train } from '../prefabs/props';
-import { cafeTable, cropRow, climbingFrame, mailbox, parkedCar, phoneBox, picnicTable, reeds, signpost, slide, swingSet, bridge } from '../prefabs/extras';
+import { block, gazebo, house, stall } from '../prefabs/kenney';
+import { bench, bush, flowerbed, hedge, lamp, lilypads, pine, rock, tree } from '../prefabs/kenney';
+import { balloonCart, busStop, canopy, car, clockTower, fountain, hydrant, kiosk, planter, platform, statue, trafficLight, train } from '../prefabs/kenney';
+import { cafeTable, cropRow, climbingFrame, mailbox, parkedCar, phoneBox, picnicTable, reeds, signpost, slide, swingSet, bridge } from '../prefabs/kenney';
 import { sidewalks, streets } from './citykit';
 import type { LevelEntry } from '../types';
 

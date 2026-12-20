@@ -1,12 +1,12 @@
 import type { Model, Prim } from '../engine/model';
 import { box, M, PX } from '../engine/shapes';
 import { rng } from '../engine/noise';
-import type { GroupDef, LevelDef, PieceDef } from './types';
+import type { GroupDef, ImgItem, LevelDef, PieceDef } from './types';
 import { primFootprint } from './footprint';
 import { makeChunks } from './chunks';
 import { groundOffset, tileMat } from './terrain';
 import { recolor, scalePrim, SCALES } from './variety';
-import { person } from './prefabs/people';
+import { person } from './prefabs/kenney';
 
 export interface LevelOpts {
   /** Per-level names for surface families (e.g. lawn → 'Fairway'). */
@@ -289,6 +289,46 @@ export class LevelBuilder {
     return id;
   }
 
+  /**
+   * Add a piece drawn from Kenney models. Items are in absolute tiles; the
+   * piece sits at the corner of their joint footprint.
+   */
+  addImg(o: { name: string; items: ImgItem[]; deps?: string[]; group?: number; phase?: number; walk?: PieceDef['walk']; roof?: boolean; ground?: boolean }): string {
+    const group = o.group ?? this.group();
+    const order = this.orderInGroup.get(group) ?? 0;
+    this.orderInGroup.set(group, order + 1);
+    const id = `p${this.pieces.length}`;
+    const x0 = Math.min(...o.items.map((i) => i.f[0]));
+    const y0 = Math.min(...o.items.map((i) => i.f[1]));
+    const x1 = Math.max(...o.items.map((i) => i.f[2]));
+    const y1 = Math.max(...o.items.map((i) => i.f[3]));
+    const z = Math.min(...o.items.map((i) => i.z));
+    const imgs = o.items.map((i) => ({ ...i, x: i.x - x0, y: i.y - y0, z: i.z - z, f: [i.f[0] - x0, i.f[1] - y0, i.f[2] - x0, i.f[3] - y0] as ImgItem['f'] }));
+    this.pieces.push({
+      id,
+      name: o.name,
+      model: { prims: [] },
+      x: x0,
+      y: y0,
+      z,
+      ground: !!o.ground,
+      phase: o.phase ?? this.ph,
+      deps: o.deps ?? [],
+      group,
+      order,
+      kind: 'img' + hashStr(id + '|' + this.id + '|' + JSON.stringify(imgs)),
+      imgs,
+      ...(o.roof ? { layers: { of: [0, 1], names: ['Walls', 'Roof'] } } : {}),
+      ...(o.walk ? { walk: o.walk } : {}),
+    });
+    if (!o.ground) {
+      const g = this.groupFoot.get(group);
+      const nf = { id: group, x0, y0, x1, y1 };
+      this.groupFoot.set(group, g ? { id: group, x0: Math.min(g.x0, x0), y0: Math.min(g.y0, y0), x1: Math.max(g.x1, x1), y1: Math.max(g.y1, y1) } : nf);
+    }
+    return id;
+  }
+
   /** Cut the built surfaces of the map into uniquely shaped ground pieces. */
   private addSurfacePieces() {
     const [mn, mx] = this.opts.chunk ?? [3, 7];
@@ -334,7 +374,7 @@ export class LevelBuilder {
   private varyRepeats() {
     const groups = new Map<number, PieceDef[]>();
     for (const p of this.pieces) {
-      if (p.ground) continue;
+      if (p.ground || p.imgs) continue;
       const arr = groups.get(p.group);
       if (arr) arr.push(p);
       else groups.set(p.group, [p]);
@@ -361,7 +401,7 @@ export class LevelBuilder {
     // different houses) takes the next colour in its family
     const kinds = new Set<string>();
     for (const p of this.pieces) {
-      if (p.ground) continue;
+      if (p.ground || p.imgs) continue;
       for (let v = 1; kinds.has(p.kind) && v < 8; v++) {
         const prims = p.model.prims.map((q) => recolor(q, v));
         const k = hashStr(p.name + '|' + JSON.stringify(prims));
@@ -421,8 +461,13 @@ export class LevelBuilder {
    */
   private mergeObjects() {
     const groups = new Map<number, PieceDef[]>();
+    const images: PieceDef[] = [];
     for (const p of this.pieces) {
       if (p.ground) continue;
+      if (p.imgs) {
+        images.push(p);
+        continue;
+      }
       const arr = groups.get(p.group);
       if (arr) arr.push(p);
       else groups.set(p.group, [p]);
@@ -463,7 +508,7 @@ export class LevelBuilder {
     }
     const ground = this.pieces.filter((p) => p.ground);
     for (const d of out) d.deps = [...new Set(d.deps.map((x) => remap.get(x) ?? x))].filter((x) => x !== d.id);
-    this.pieces = [...ground, ...out];
+    this.pieces = [...ground, ...out, ...images];
   }
 
   build(): LevelDef {

@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+</head><body style="margin:0;background:#0000">
+<script type="module">
+// Renders Kenney GLB models with one fixed isometric camera (2:1 dimetric,
+// the game's projection) so every kit shares the same scale and lighting.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const loader = new GLTFLoader();
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f9a, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+// light from above, a little from the left (+z): the left (+y) faces are lit, the right (+x) faces shaded
+sun.position.set(-0.35, 1, 0.75);
+scene.add(sun);
+
+// camera looking from (+x, +y, +z): world x → screen right-down, world z → screen left-down
+const ELEV = Math.asin(Math.tan(Math.PI / 180 * 26.565)); // 30°: tiles come out 2:1
+const dir = new THREE.Vector3(Math.cos(ELEV) * Math.SQRT1_2, Math.sin(ELEV), Math.cos(ELEV) * Math.SQRT1_2);
+
+window.renderModel = async (url, opts) => {
+  const tile = opts.tile; // screen width of one 1×1 tile, px
+  const ppu = tile / Math.SQRT2; // px per model unit along the view plane
+  const gltf = await loader.loadAsync(url);
+  const root = gltf.scene;
+  if (opts.tex) {
+    const t = await new THREE.TextureLoader().loadAsync(opts.tex);
+    t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
+    root.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (m.map) { t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT; t.magFilter = m.map.magFilter; t.minFilter = m.map.minFilter; m.map = t; m.needsUpdate = true; } });
+  }
+  if (opts.scale) root.scale.setScalar(opts.scale);
+  if (opts.rot) root.rotation.y = opts.rot * Math.PI / 2;
+  root.traverse((o) => {
+    if (o.isMesh) {
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ms) {
+        m.metalness = 0; m.roughness = 1;
+        if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+        // untextured kits store their colours as sRGB values
+        else if (!m.userData.lin) { m.color.convertSRGBToLinear(); m.userData.lin = true; }
+      }
+    }
+  });
+  scene.add(root);
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+  cam.position.copy(dir.clone().multiplyScalar(20));
+  cam.up.set(0, 1, 0);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  // screen-space bounds of the box corners (camera space, in units)
+  const inv = cam.matrixWorldInverse;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    const v = new THREE.Vector3(x, y, z).applyMatrix4(inv);
+    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+  }
+  const pad = 2 / ppu;
+  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  const W = Math.ceil((x1 - x0) * ppu), H = Math.ceil((y1 - y0) * ppu);
+  cam.left = x0; cam.right = x0 + W / ppu; cam.top = y1; cam.bottom = y1 - H / ppu;
+  cam.updateProjectionMatrix();
+  renderer.setSize(W, H, false);
+  renderer.render(scene, cam);
+  const data = renderer.domElement.toDataURL('image/png');
+  // optional label pass: red where a surface faces up and sits in the upper part (roofs)
+  let label;
+  if (opts.label) {
+    scene.overrideMaterial = new THREE.ShaderMaterial({
+      uniforms: { y0: { value: box.min.y }, hz: { value: box.max.y - box.min.y }, cut: { value: opts.label } },
+      vertexShader: 'varying vec3 vN; varying float vY; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'uniform float y0; uniform float hz; uniform float cut; varying vec3 vN; varying float vY; void main(){ float up = (normalize(vN).y > 0.3 && (vY - y0) > cut * hz) ? 1.0 : 0.0; gl_FragColor = vec4(up, 0.0, 0.0, 1.0); }',
+    });
+    renderer.setClearColor(0x000000, 0);
+    renderer.render(scene, cam);
+    label = renderer.domElement.toDataURL('image/png');
+    scene.overrideMaterial = null;
+  }
+  scene.remove(root);
+  // where the model's origin lands in the image
+  const o = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
+  return {
+    data, label, w: W, h: H,
+    ax: (o.x - x0) * ppu, ay: (y1 - o.y) * ppu,
+    // footprint on the ground (x → game x, z → game y) and height, in model units
+    fx0: box.min.x, fx1: box.max.x, fy0: box.min.z, fy1: box.max.z, hz: box.max.y - box.min.y, z0: box.min.y,
+  };
+};
+window.ready = true;
+</script></body></html>

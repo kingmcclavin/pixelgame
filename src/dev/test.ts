@@ -6,6 +6,7 @@
  */
 import { getLevel, LEVELS } from '../game/levels';
 import { Scene, type Part } from '../game/scene';
+import { loadKenney } from '../game/kenney/atlas';
 
 const params = new URLSearchParams(location.search);
 
@@ -92,41 +93,43 @@ function audit(ids: string[], verbose: boolean) {
   document.body.style.whiteSpace = 'pre';
 }
 
-if (params.has('audit')) {
-  const one = params.get('audit');
-  audit(one ? [one] : LEVELS.map((l) => l.id), !!one);
-} else {
-  const id = params.get('level') ?? LEVELS[0].id;
-  const zoom = +(params.get('z') ?? 2);
-  const frac = +(params.get('f') ?? 1);
-  const t0 = performance.now();
-  const lv = getLevel(id);
-  const sc = new Scene(lv);
-  const c = document.getElementById('c') as HTMLCanvasElement;
-  c.width = sc.bounds.w;
-  c.height = sc.bounds.h;
-  c.style.width = c.width * zoom + 'px';
-  c.style.imageRendering = 'pixelated';
-  const g = c.getContext('2d')!;
-  g.translate(-sc.bounds.x, -sc.bounds.y);
-  const parts = sc.allParts();
-  // emulate play order: phases, then dependencies
-  const placed = new Set<string>();
-  const order: string[] = [];
-  while (order.length < parts.length) {
-    const left = parts.filter((p) => !placed.has(p.id));
-    const ph = Math.min(...left.map((p) => p.def.phase));
-    const avail = left.filter((p) => p.def.phase === ph && p.def.deps.every((d) => placed.has(d)));
-    if (!avail.length) {
-      console.error('STUCK');
-      break;
+loadKenney().then(() => {
+  if (params.has('audit')) {
+    const one = params.get('audit');
+    audit(one ? [one] : LEVELS.map((l) => l.id), !!one);
+  } else {
+    const id = params.get('level') ?? LEVELS[0].id;
+    const zoom = +(params.get('z') ?? 2);
+    const frac = +(params.get('f') ?? 1);
+    const t0 = performance.now();
+    const lv = getLevel(id);
+    const sc = new Scene(lv);
+    const c = document.getElementById('c') as HTMLCanvasElement;
+    c.width = sc.bounds.w;
+    c.height = sc.bounds.h;
+    c.style.width = c.width * zoom + 'px';
+    
+    const g = c.getContext('2d')!;
+    g.translate(-sc.bounds.x, -sc.bounds.y);
+    const parts = sc.allParts();
+    // emulate play order: phases, then dependencies
+    const placed = new Set<string>();
+    const order: string[] = [];
+    while (order.length < parts.length) {
+      const left = parts.filter((p) => !placed.has(p.id));
+      const ph = Math.min(...left.map((p) => p.def.phase));
+      const avail = left.filter((p) => p.def.phase === ph && p.def.deps.every((d) => placed.has(d)));
+      if (!avail.length) {
+        console.error('STUCK');
+        break;
+      }
+      for (const p of avail) {
+        placed.add(p.id);
+        order.push(p.id);
+      }
     }
-    for (const p of avail) {
-      placed.add(p.id);
-      order.push(p.id);
-    }
+    const n = Math.round(parts.length * frac);
+    sc.draw(g, { placed: frac >= 1 ? 'all' : new Set(order.slice(0, n)), anims: new Map(), now: 0 });
+    console.log(id, 'ms', Math.round(performance.now() - t0), 'pieces', parts.length, 'objects', sc.count, 'map', lv.w, lv.h, 'px', sc.bounds.w, sc.bounds.h);
   }
-  const n = Math.round(parts.length * frac);
-  sc.draw(g, { placed: frac >= 1 ? 'all' : new Set(order.slice(0, n)), anims: new Map(), now: 0 });
-  console.log(id, 'ms', Math.round(performance.now() - t0), 'pieces', parts.length, 'objects', sc.count, 'map', lv.w, lv.h, 'px', sc.bounds.w, sc.bounds.h);
-}
+});

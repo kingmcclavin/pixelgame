@@ -8,9 +8,9 @@ import type { Model, Prim, Vec3, Mat } from './model';
 import { RAMPS, applyMat, type ShadeCtx } from './materials';
 import { bayer } from './noise';
 
-export const TW = 32; // tile width px
-export const TH = 16; // tile height px
-export const ZU = 16; // px per z unit
+export const TW = 64; // tile width px
+export const TH = 32; // tile height px
+export const ZU = 32; // px per z unit (must equal TH for the ray casting)
 
 export function projX(x: number, y: number): number {
   return (x - y) * (TW / 2);
@@ -474,8 +474,8 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
         const a = sx + 0.5;
         const b = sy + 0.5;
         // ground point (z=0) that projects to this pixel, then step toward viewer
-        const gx = a / 32 + b / 16;
-        const gy = b / 16 - a / 32;
+        const gx = a / TW + b / TH;
+        const gy = b / TH - a / TW;
         const ox = gx + K;
         const oy = gy + K;
         const oz = K;
@@ -612,8 +612,8 @@ export function renderModel(model: Model, opts: RenderOpts = {}): Sprite {
           if (mask[i] || shadowMask[i]) continue;
           const a = x + x0 + 0.5;
           const b = y + y0 + 0.5;
-          const gx = a / 32 + b / 16;
-          const gy = b / 16 - a / 32;
+          const gx = a / TW + b / TH;
+          const gy = b / TH - a / TW;
           if (hitPrim(p, gx, gy, 0.001, L[0], L[1], L[2])) {
             shadowMask[i] = 1;
             data[i] = (70 << 24) | (60 << 16) | (24 << 8) | 20;

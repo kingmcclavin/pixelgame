@@ -1,13 +1,13 @@
 # Tiny Dioramas
 
-An isometric pixel-art building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the real parts of the scene, such as a tree's trunk, crown and treetop, a house's walls, roof and front, sections of road and race track, grandstands, boats and market stalls. Every piece is different. Each level is played in **stages**, like small levels inside the level. A stage hands you about three things to build (more when they are tiny), picked from anywhere on the map. Each thing is always complete: a whole field, a whole path or a whole house shows up at once (very long roads come in sections). Each one appears as a solid black shape, and the tray mixes all their pieces together, so you look around the map to find where each piece belongs. Every object is **one flat picture**: there is nothing to build underneath anything else. A house is just walls (with their windows and door already on them) and a roof, a tree is just a tree. Each of those is cut into ragged, jigsaw-like bits that never overlap, about eight per wall, roof or tree (small things fewer), so each object is a small puzzle of its own.
+An isometric building puzzle for iPhone Safari, also playable on any modern browser. Each of the 20 worlds starts as untouched land: grass, meadows, a pond or a beach. The tray holds the pieces of the scene's objects: houses, trees, cars, boats, grandstands, market stalls and more. Every piece is different. Each level is played in **stages**, like small levels inside the level. A stage hands you about three things to build (more when they are tiny), picked from anywhere on the map. Each thing is always complete: a whole field, a whole path or a whole house shows up at once (very long roads come in sections). Each one appears as a solid black shape, and the tray mixes all their pieces together, so you look around the map to find where each piece belongs. Every object is **one flat picture**: there is nothing to build underneath anything else. A house is just walls (with their windows and door already on them) and a roof, a tree is just a tree. Each of those is cut into ragged, jigsaw-like bits that never overlap, about eight per wall, roof or tree (small things fewer), so each object is a small puzzle of its own.
 
-Every level also has **people**: 4 to 12 little figures, each built from three pieces (legs, shirt, head). Once a person is finished, they stroll up and down their bit of path.
+Every level also has **people**: 4 to 12 little figures, each a small puzzle of its own. Once a person is finished, they stroll up and down their bit of path.
 
 There are **no energy meters, lives, timers, cooldowns, ads or paywalls.** You can play, replay and undo as much as you like.
 
-- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal. Maps grow from 18×18 to 30×26 tiles, with about 330 to 1,070 pieces each.
-- All pixel art is generated procedurally at runtime from small 3D primitive models. There are no image assets apart from the app icons.
+- **4 worlds × 5 levels:** Countryside, City, Recreation and Coastal. Maps grow from 18×18 to 30×26 tiles, with about 220 to 340 pieces each.
+- All objects, vehicles, animals and people are **3D models by [Kenney](https://kenney.nl)** (CC0, public domain), made by a human artist. They are pre-rendered into two sprite sheets in `public/assets/kenney/` (about 2 MB). The ground is painted in matching flat colours at runtime. See [Art credits](#art-credits).
 - Progress is saved automatically in IndexedDB, with a localStorage fallback, and resumes mid-level.
 - It works fully offline once loaded, through a service worker, and can be installed to the Home Screen as a PWA.
 - Music and sound effects are synthesized with Web Audio. Haptics are supported where the device allows.
@@ -78,18 +78,15 @@ New versions are picked up automatically: the app shell updates in the backgroun
 
 ```
 src/
-  engine/        procedural pixel-art renderer
-    raster.ts      ray-cast isometric rasterizer (z-buffer, lighting, outlines, shadows)
-    materials.ts   colour ramps + surface patterns (brick, shingles, leaves, water…)
-    shapes.ts      primitive helpers: box, cyl, cone, sphere, gable, hip…
-    sprites.ts     sprite / ghost / glow caches
+  engine/        projection (64 px tiles) and the old ray-cast renderer, still used for flat race-track bends
   game/
+    kenney/        Kenney models: catalog (kit scales, sprite keys), atlas loader + sprite composer, ground painter
+    prefabs/kenney.ts  every object type (house, tree, boat, car, people…) as Kenney models
     builder.ts     LevelBuilder DSL: phases, deps, ground pieces, automatic variety
     tilemap.ts     helpers for drawing maps (roads, blobs, rectangles)
     chunks.ts      cuts built surfaces (roads, paths, fields…) into uniquely shaped pieces
     variety.ts     recolour / resize rules that keep repeated objects distinct
-    terrain.ts     map characters → ground tiles
-    prefabs/       reusable multi-piece objects (house, tree, boat, car, people…)
+    terrain.ts     map characters → ground heights
     levels/        world1..world4 level definitions + world metadata
     scene.ts       objects, parts and drawing (only placed parts are drawn)
     controller.ts  camera, input, placement rules, undo, hints, effects
@@ -98,13 +95,14 @@ src/
   audio/         Web Audio music and SFX
   ui/            React screens (menu, worlds, levels, game, settings)
   sw-template.js service worker (precache list injected at build time)
+tools/assets/    renders Kenney's 3D kits into the sprite sheets (three.js in headless Chromium)
 ```
 
 ## Adding a level
 
 Levels are plain data built with `LevelBuilder`. The map is a grid of characters, usually drawn with `TileMap`. Natural ground (grass `g`, meadow `G`, sand `s`, water `w`/`W`, rock `r`) is there from the start. Surfaces (roads `= | +`, crossings `: ;`, race track `T I o`, rails `R L`, paving `p c a k n`, boardwalk `h`, fields `t`, lawns `f F`, plots `x`, dirt paths `d`) are drawn ready-made. Setting `BUILD_GROUND = true` in `builder.ts` turns them back into ground pieces the player lays (cut into 3–7-tile shapes, then jigsaw bits).
 
-Each prefab (`house`, `tree`, `boat`, `grandstand`…) adds one object made of real parts. At build time the parts of each object are merged into a single picture (`mergeObjects()` in `builder.ts`), with each primitive tagged as roof (roofs, chimneys, awnings, canopies…) or body; `splitLayers()` in `split.ts` cuts that picture by layer and then into jigsaw bits. Ground pieces are cut the same way. Bits are never smaller than 55 pixels and the cut is seeded by the piece id, so every load gives the same cut. `deps` between objects order them (a statue after its plinth's square), and `b.phase()` groups them into groundwork (0), structures (1) and details (2), which unlock in turn. Repeated objects are varied automatically, by colour and, for small objects, size, so the tray never holds two identical pieces. `test.html?audit` checks every level for duplicates and look-alikes. People are added to every level automatically (`populate()` in `builder.ts`): they go on free, walkable tiles, paths and squares first, at least three tiles apart, in the last phase.
+Each prefab (`house`, `tree`, `boat`, `grandstand`…) in `src/game/prefabs/kenney.ts` places one object made of one or more Kenney models (a fence or a crop row is several), scaled to fit the tiles it is given. Repeats pick the next model, turn or colour variant from Kenney's own variations, so the same thing rarely looks the same twice. In the game each object's models are drawn into one flat picture; houses keep a walls / roof mask (rendered with the sprites) so `splitLayers()` in `split.ts` cuts them into wall bits and roof bits, and everything else is cut into about eight ragged jigsaw bits. Bits are never smaller than 220 pixels and the cut is seeded by the piece id, so every load gives the same cut. `deps` between objects order them, and `b.phase()` groups them into structures (1) and details (2), which unlock in turn. `test.html?audit` checks every level for duplicates and look-alikes. People are added to every level automatically (`populate()` in `builder.ts`): they go on free, walkable tiles, paths and squares first, at least three tiles apart, in the last phase.
 
 ```ts
 // src/game/levels/world1.ts
@@ -137,7 +135,21 @@ To inspect a level while authoring, run `npm run dev` and open `http://localhost
 | `z` | Zoom |
 | `f` | Fraction of pieces placed |
 
-Terrain characters are listed in `tileMat` in `src/game/terrain.ts`. Open `test.html?audit=c6` to list any duplicate or look-alike pieces.
+Terrain characters and their colours are listed in `LOOK` in `src/game/kenney/ground.ts`. Open `test.html?audit=c6` to list any duplicate or look-alike pieces.
+
+## Art credits
+
+All 3D models are by **Kenney** ([kenney.nl](https://kenney.nl)), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): Nature Kit, City Kit (Suburban, Commercial, Roads), Fantasy Town Kit, Car Kit, Train Kit, Watercraft Kit, Pirate Kit, Racing Kit, Coaster Kit, Holiday Kit, Mini Characters and Cube Pets. CC0 needs no credit, but they deserve it.
+
+### Rebuilding the sprite sheets
+
+The sheets are committed, so this is only needed to add or change models. Download and unzip the kits above into one folder (one sub-folder per kit, named as in `KIT_SCALE` in `src/game/kenney/catalog.ts`), then run:
+
+```bash
+tools/assets/build.sh <kits folder> <work folder>
+```
+
+The first run renders every model once to measure it. It then builds every level to find the models they use, renders those with three.js in headless Chromium (2:1 isometric, one fixed light), and packs them into `public/assets/kenney/`. It needs Playwright's Chromium and Python with Pillow.
 
 ## Icons
 

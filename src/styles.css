@@ -168,7 +168,7 @@ button {
   pointer-events: none;
 }
 .menu-bg canvas {
-  image-rendering: pixelated;
+  image-rendering: auto;
   animation: bob 6s ease-in-out infinite;
   filter: drop-shadow(0 18px 18px rgba(30, 60, 90, 0.25));
 }
@@ -308,7 +308,7 @@ button {
   overflow: hidden;
 }
 .world-card .art canvas {
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 .world-card .info {
   padding: 12px 16px 14px;
@@ -391,7 +391,7 @@ button {
   overflow: hidden;
 }
 .level-card .art canvas {
-  image-rendering: pixelated;
+  image-rendering: auto;
   max-width: 96%;
   max-height: 96%;
 }
@@ -592,7 +592,7 @@ button {
   transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
 }
 .piece canvas {
-  image-rendering: pixelated;
+  image-rendering: auto;
   pointer-events: none;
   /* a thin dark edge so pale bits still read against the slot */
   filter: drop-shadow(1px 0 0 rgba(40, 25, 20, 0.55)) drop-shadow(-1px 0 0 rgba(40, 25, 20, 0.55)) drop-shadow(0 1px 0 rgba(40, 25, 20, 0.55)) drop-shadow(0 -1px 0 rgba(40, 25, 20, 0.55));
@@ -666,7 +666,7 @@ button {
   top: 0;
   z-index: 50;
   pointer-events: none;
-  image-rendering: pixelated;
+  image-rendering: auto;
   filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.3));
   will-change: transform;
 }
@@ -879,7 +879,7 @@ input[type='range'] {
   border-radius: 4px;
   box-shadow: 16px -10px 0 -2px rgba(255, 255, 255, 0.75), 44px -16px 0 0 rgba(255, 255, 255, 0.75), 66px -6px 0 -4px rgba(255, 255, 255, 0.75);
   animation: drift linear infinite;
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 .cloud.c1 {
   top: 18%;
@@ -906,4 +906,14 @@ input[type='range'] {
   to {
     left: 110%;
   }
+}
+
+.loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 600 18px system-ui, sans-serif;
+  color: #3d4a5c;
+  background: linear-gradient(#bfe8ff, #e9f8e0);
 }

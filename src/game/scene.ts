@@ -1,7 +1,9 @@
 import { modelBounds, projX, projY, type Sprite } from '../engine/raster';
 import { getSprite } from '../engine/sprites';
 import { splitLayers, splitSprite } from './split';
-import { terrainModel, waterTiles } from './terrain';
+import { waterTiles } from './terrain';
+import { paintGround } from './kenney/ground';
+import { imgBounds, imgSprite } from './kenney/atlas';
 import type { LevelDef, PieceDef } from './types';
 
 export interface Rect {
@@ -65,7 +67,7 @@ export interface DrawState {
 }
 
 /** Typical piece size in pixels (at 1×): big faces are cut into bits about this big. */
-const MIN_BIT = 55;
+const MIN_BIT = 220;
 
 function hashSeed(s: string) {
   let h = 2166136261;
@@ -96,7 +98,14 @@ export class Scene {
   private partIndex = new Map<string, Part>();
 
   constructor(readonly level: LevelDef) {
-    this.terrain = getSprite('terrain:' + level.id, terrainModel(level));
+    // the ground and everything flat on it (tracks, rails, jetties) comes ready-made
+    this.terrain = paintGround(level);
+    const tg = this.terrain.canvas.getContext('2d')!;
+    const flat = level.pieces.filter((p) => p.ground).sort((a, b) => a.x + a.y - (b.x + b.y));
+    for (const p of flat) {
+      const s = this.sprite(p);
+      tg.drawImage(s.canvas, Math.round(projX(p.x, p.y)) + s.ox - this.terrain.ox, Math.round(projY(p.x, p.y, p.z)) + s.oy - this.terrain.oy);
+    }
     const byGroup = new Map<number, PieceDef[]>();
     for (const p of level.pieces) {
       const arr = byGroup.get(p.group);
@@ -104,10 +113,7 @@ export class Scene {
       else byGroup.set(p.group, [p]);
     }
     for (const arr of byGroup.values()) arr.sort((a, b) => a.order - b.order);
-    const ground = [...byGroup.entries()].filter(([, ps]) => ps.every((p) => p.ground));
-    ground.sort((a, b) => Math.min(...a[1].map((p) => p.x + p.y)) - Math.min(...b[1].map((p) => p.x + p.y)));
-    for (const [group, pieces] of ground) this.specs.push({ group, ground: true, pieces });
-    const seen = new Set(ground.map(([g]) => g));
+    const seen = new Set([...byGroup.entries()].filter(([, ps]) => ps.every((p) => p.ground)).map(([g]) => g));
     for (const g of level.drawOrder) {
       const pieces = byGroup.get(g);
       if (!pieces || seen.has(g)) continue;
@@ -122,7 +128,8 @@ export class Scene {
     let x1 = this.terrain.ox + this.terrain.w;
     let y1 = this.terrain.oy + this.terrain.h;
     for (const p of level.pieces) {
-      const mb = modelBounds(p.model);
+      if (p.ground) continue;
+      const mb = p.imgs ? imgBounds(p) : modelBounds(p.model);
       const px = Math.round(projX(p.x, p.y));
       const py = Math.round(projY(p.x, p.y, p.z));
       x0 = Math.min(x0, px + mb.x0);
@@ -130,10 +137,10 @@ export class Scene {
       y0 = Math.min(y0, py + mb.y0);
       y1 = Math.max(y1, py + mb.y1);
     }
-    y0 -= 8;
-    x0 -= 8;
-    x1 += 8;
-    y1 += 8;
+    y0 -= 16;
+    x0 -= 16;
+    x1 += 16;
+    y1 += 16;
     this.bounds = { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - x0), h: Math.ceil(y1 - y0) };
   }
 
@@ -142,6 +149,7 @@ export class Scene {
   }
 
   sprite(p: PieceDef): Sprite {
+    if (p.imgs) return imgSprite(p);
     const key = p.model.world ? `${p.kind}@${p.x},${p.y},${p.z}` : p.kind;
     return getSprite(key, p.model, p.x, p.y, p.z);
   }
@@ -173,8 +181,8 @@ export class Scene {
       // every part, ground included, becomes a little jigsaw of about eight ragged bits
       // (small parts get fewer, so no bit is a crumb)
       const partTarget = Math.max(MIN_BIT, total / 8);
-      const regions = def.layers
-        ? splitLayers(s, def.layers.of, def.layers.names, 8, MIN_BIT, hashSeed(def.id))
+      const regions = def.layers || def.imgs
+        ? splitLayers(s, def.layers?.of ?? [0], def.layers?.names ?? [def.name], 8, MIN_BIT, hashSeed(def.id))
         : def.ground
           ? splitSprite(s, 1, Infinity, partTarget, hashSeed(def.id))
           : splitSprite(s, maxN, Math.max(60, total / (maxN * 2.6)), partTarget, hashSeed(def.id));
@@ -183,7 +191,7 @@ export class Scene {
         sy += y + r.cy;
         n++;
         const id = k === 0 ? def.id : `${def.id}#${k}`;
-        const name = def.layers ? r.label : regions.length > 1 ? `${def.name} (${r.label})` : def.name;
+        const name = def.layers || def.imgs ? r.label : regions.length > 1 ? `${def.name} (${r.label})` : def.name;
         const part: Part = { id, obj: i, def, kind: k === 0 ? def.kind : `${def.kind}#${k}`, name, canvas: r.canvas, x, y, w: s.w, h: s.h, mask: r.mask, cx: r.cx, cy: r.cy, box: maskBox(r.mask, s.w, s.h) };
         this.partIndex.set(part.id, part);
         return part;
@@ -306,7 +314,7 @@ export class Scene {
         const start = st.anims.get(p.id);
         if (start !== undefined) {
           const k = Math.min(1, (st.now - start) / DROP_MS);
-          const dy = Math.round((1 - easeOutBack(k)) * (o.ground ? -8 : -22));
+          const dy = Math.round((1 - easeOutBack(k)) * (o.ground ? -16 : -44));
           g.globalAlpha = Math.min(1, 0.35 + k * 1.5);
           g.drawImage(p.canvas, p.x, p.y + dy);
           g.globalAlpha = 1;

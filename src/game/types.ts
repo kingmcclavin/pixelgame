@@ -24,6 +24,19 @@ export interface PieceDef {
   layers?: { of: number[]; names: string[] };
   /** Ground: pieces with the same area (a whole field, a path…) are built in one stage. */
   area?: number;
+  /** Kenney models drawn for this piece (positions in tiles, relative to x, y, z). */
+  imgs?: ImgItem[];
+}
+
+/** One Kenney model in a piece: model origin at (x, y, z) tiles, drawn at k × its rendered size. */
+export interface ImgItem {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  k: number;
+  /** footprint (tiles, relative) for draw order inside the piece */
+  f: [number, number, number, number];
 }
 
 export interface GroupDef {

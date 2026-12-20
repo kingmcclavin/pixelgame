@@ -101,6 +101,9 @@ export function SettingsModal() {
         <p className="tagline" style={{ marginTop: 12 }}>
           Tiny Dioramas · progress is saved on this device
         </p>
+        <p className="tagline" style={{ marginTop: 4 }}>
+          3D models by Kenney (kenney.nl), CC0
+        </p>
       </div>
     </div>
   );

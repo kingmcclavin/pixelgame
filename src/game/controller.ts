@@ -1,6 +1,7 @@
 import { Scene, type SceneObject, DROP_MS, POP_MS, type Part } from './scene';
 import type { LevelDef } from './types';
 import { hash2, rng } from '../engine/noise';
+import { TW, TH } from '../engine/raster';
 
 export interface InvItem {
   kind: string;
@@ -297,8 +298,8 @@ export class GameController {
     // close-up on the stage, like working on one model at a time
     const fitStage = Math.min((this.W - 24) / (x1 - x0), (bot - top) / (y1 - y0)) * 0.92;
     // no closer than a comfortable look-around zoom, no further than the home view
-    const look = Math.min(this.maxS(), Math.max(this.fitS, Math.min(this.fitS * 2.2, 1.15)) * 1.35);
-    const ns = Math.max(look, Math.min(fitStage, this.maxS(), Math.max(look, 2.4)));
+    const look = Math.min(this.maxS(), Math.max(this.fitS, Math.min(this.fitS * 2.2, 0.6)) * 1.35);
+    const ns = Math.max(look, Math.min(fitStage, this.maxS(), Math.max(look, 1.25)));
     const ntx = this.W / 2 - ((x0 + x1) / 2 - b.x) * ns;
     const nty = (top + bot) / 2 - ((y0 + y1) / 2 - b.y) * ns;
     this.userMoved = true;
@@ -472,7 +473,7 @@ export class GameController {
    */
   home(animate: boolean) {
     if (this.view || this.complete) return this.fit(animate);
-    const target = Math.max(this.fitS, Math.min(this.fitS * 2.2, 1.15));
+    const target = Math.max(this.fitS, Math.min(this.fitS * 2.2, 0.6));
     this.fit(animate, target / this.fitS);
   }
 
@@ -501,7 +502,7 @@ export class GameController {
   /** Glide the camera so a part is on screen (zooming in if the view is far out). */
   private ensureVisible(p: Part) {
     const [cx, cy] = this.scene.center(p);
-    const ns = Math.max(this.s, Math.min(this.maxS(), 1.4));
+    const ns = Math.max(this.s, Math.min(this.maxS(), 0.75));
     const [sx, sy] = this.worldToScreen(cx, cy);
     const pad = 70;
     if (ns === this.s && sx > pad && sx < this.W - pad && sy > this.insets.top + pad && sy < this.H - this.insets.bottom - pad) return;
@@ -515,7 +516,7 @@ export class GameController {
   }
 
   private maxS() {
-    return Math.max(this.fitS * 8, 5);
+    return Math.max(this.fitS * 8, 2.6);
   }
 
   private clampCam() {
@@ -949,8 +950,8 @@ export class GameController {
       d = w.b;
       moving = false;
     } else d = w.b - (t - pause) * v;
-    const dx = Math.round((w.axis === 'x' ? 1 : -1) * d * 16);
-    const dy = Math.round(d * 8);
+    const dx = Math.round((w.axis === 'x' ? 1 : -1) * d * (TW / 2));
+    const dy = Math.round(d * (TH / 2));
     return [dx, dy, moving, d];
   }
 
@@ -1015,7 +1016,8 @@ export class GameController {
     const k = this.s * this.dpr;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    g.imageSmoothingEnabled = false;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
     const ox = Math.round(this.tx * this.dpr);
     const oy = Math.round(this.ty * this.dpr);
     g.setTransform(k, 0, 0, k, ox, oy);
@@ -1031,9 +1033,9 @@ export class GameController {
         if (h > 0.35) continue;
         const ph = (tt % 8) / 8;
         if (ph > 0.6) continue;
-        const sx = (x - y) * 16 + (hash2(x, y, 3 + (tt >> 3)) - 0.5) * 16;
-        const sy = (x + y) * 8 + 8 - 2 + (hash2(y, x, 5 + (tt >> 3)) - 0.5) * 6;
-        g.fillRect(Math.round(sx), Math.round(sy), ph < 0.3 ? 2 : 3, 1);
+        const sx = (x - y) * (TW / 2) + (hash2(x, y, 3 + (tt >> 3)) - 0.5) * (TW / 2);
+        const sy = (x + y) * (TH / 2) + TH / 2 - 4 + (hash2(y, x, 5 + (tt >> 3)) - 0.5) * 12;
+        g.fillRect(Math.round(sx), Math.round(sy), ph < 0.3 ? 4 : 6, 2);
       }
     }
     this.drawWalkers(g, now);
