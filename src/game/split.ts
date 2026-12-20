@@ -266,13 +266,17 @@ export function splitLayers(s: Sprite, layerOf: number[], names: string[], per: 
   const rnd = () => ((rs = Math.imul(rs ^ (rs >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 4294967296;
   const bit = new Int32Array(N).fill(-1);
   const labels: string[] = [];
+  const bitLayer: number[] = [];
   for (let L = 0; L < names.length; L++) {
     const px: number[] = [];
     for (let i = 0; i < N; i++) if (mask[i] && lay[i] === L) px.push(i);
     if (!px.length) continue;
     const n = Math.max(1, Math.min(per, Math.floor(px.length / minBit)));
     const first = labels.length;
-    for (let k = 0; k < n; k++) labels.push(n > 1 ? `${names[L]} ${k + 1}` : names[L]);
+    for (let k = 0; k < n; k++) {
+      labels.push(n > 1 ? `${names[L]} ${k + 1}` : names[L]);
+      bitLayer.push(L);
+    }
     // seeds spread out by farthest-point sampling
     const seeds: number[] = [px[Math.floor(rnd() * px.length)]];
     const dist = new Float64Array(px.length).fill(Infinity);
@@ -322,7 +326,20 @@ export function splitLayers(s: Sprite, layerOf: number[], names: string[], per: 
       bit[p] = first + bk;
     }
   }
-  if (labels.length <= 1) return [{ ...whole(s, total), label: labels[0] ?? names[0] }];
+  tidyBits(bit, mask, W, H, labels.length, minBit);
+  // number the surviving bits of each layer 1, 2, 3…
+  {
+    const alive = labels.map(() => false);
+    for (let i = 0; i < N; i++) if (bit[i] >= 0) alive[bit[i]] = true;
+    const per = names.map((_, L) => labels.filter((_, k) => alive[k] && bitLayer[k] === L).length);
+    const seen = names.map(() => 0);
+    labels.forEach((_, k) => {
+      if (!alive[k]) return;
+      const L = bitLayer[k];
+      labels[k] = per[L] > 1 ? `${names[L]} ${++seen[L]}` : names[L];
+    });
+    if (alive.filter(Boolean).length <= 1) return [{ ...whole(s, total), label: labels[alive.indexOf(true)] ?? names[0] }];
+  }
   // build region sprites; the cast shadow goes with the biggest bit
   const src = s.canvas.getContext('2d')!.getImageData(0, 0, W, H);
   const sd = new Uint32Array(src.data.buffer);
@@ -355,4 +372,128 @@ export function splitLayers(s: Sprite, layerOf: number[], names: string[], per: 
   // biggest first, like splitSprite (its id is the object's own id)
   out.sort((a, b) => b.area - a.area);
   return out;
+}
+
+/**
+ * No crumbs or slivers: a bit's stray fragments join the neighbouring bit they
+ * touch most, and a bit with hardly any solid interior (a thin strip, a dashed
+ * line of specks) is merged whole into its best neighbour.
+ */
+function tidyBits(bit: Int32Array, mask: Uint8Array, W: number, H: number, nBits: number, minBit: number) {
+  const N = W * H;
+  for (let round = 0; round < 400; round++) {
+    // connected components of equal bit
+    const comp = new Int32Array(N).fill(-1);
+    const area: number[] = [];
+    const owner: number[] = [];
+    const stack: number[] = [];
+    for (let i = 0; i < N; i++) {
+      if (bit[i] < 0 || comp[i] >= 0) continue;
+      const c = area.length;
+      area.push(0);
+      owner.push(bit[i]);
+      comp[i] = c;
+      stack.push(i);
+      while (stack.length) {
+        const j = stack.pop()!;
+        area[c]++;
+        const x = j % W;
+        for (const n of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+          if (n < 0 || n >= N || comp[n] >= 0 || bit[n] !== bit[j]) continue;
+          comp[n] = c;
+          stack.push(n);
+        }
+      }
+    }
+    // the main (largest) component of each bit; interior and borders per bit
+    const main = new Array(nBits).fill(-1);
+    area.forEach((a, c) => {
+      const b = owner[c];
+      if (main[b] < 0 || a > area[main[b]]) main[b] = c;
+    });
+    const inner = new Array(nBits).fill(0);
+    const barea = new Array(nBits).fill(0);
+    const edge = new Map<number, Map<number, number>>(); // component → neighbour component → shared edge
+    for (let i = 0; i < N; i++) {
+      const b = bit[i];
+      if (b < 0) continue;
+      barea[b]++;
+      const x = i % W;
+      let solid = true;
+      for (const n of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i + W < N ? i + W : -1]) {
+        if (n < 0 || bit[n] !== b) solid = false;
+        if (n >= 0 && bit[n] >= 0 && bit[n] !== b) {
+          let m = edge.get(comp[i]);
+          if (!m) edge.set(comp[i], (m = new Map()));
+          m.set(comp[n], (m.get(comp[n]) ?? 0) + 1);
+        }
+      }
+      if (solid) inner[b]++;
+    }
+    // the bit these components share most edge with (only through its main body, if asked)
+    const best = (comps: number[], mainOnly = false) => {
+      const tally = new Map<number, number>();
+      for (const c of comps)
+        for (const [nc, k] of edge.get(c) ?? []) {
+          if (mainOnly && main[owner[nc]] !== nc) continue;
+          tally.set(owner[nc], (tally.get(owner[nc]) ?? 0) + k);
+        }
+      let to = -1;
+      let most = 0;
+      for (const [nb, k] of tally) if (k > most) [to, most] = [nb, k];
+      return to;
+    };
+    // the bit nearest to bit b (through empty pixels), for a speck that touches nothing
+    const nearest = (b: number) => {
+      const dist = new Int32Array(N).fill(-1);
+      let q: number[] = [];
+      for (let i = 0; i < N; i++) if (bit[i] === b) {
+        dist[i] = 0;
+        q.push(i);
+      }
+      while (q.length) {
+        const next: number[] = [];
+        for (const j of q) {
+          const x = j % W;
+          for (const n of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+            if (n < 0 || n >= N || dist[n] >= 0) continue;
+            if (bit[n] >= 0 && bit[n] !== b) return bit[n];
+            dist[n] = 0;
+            next.push(n);
+          }
+        }
+        q = next;
+      }
+      return -1;
+    };
+    const remap = new Map<number, number>(); // component → new bit
+    // 1. stray fragments
+    area.forEach((_, c) => {
+      if (main[owner[c]] === c) return;
+      const to = best([c], true);
+      if (to >= 0) remap.set(c, to);
+    });
+    // 2. the thinnest bit, if it is a sliver (or a speck), into the bit it touches most or, alone, the nearest
+    if (!remap.size) {
+      const cands: [number, number][] = [];
+      for (let b = 0; b < nBits; b++) {
+        if (!barea[b]) continue;
+        const r = inner[b] / barea[b];
+        if (r < 0.35 || inner[b] < minBit * 0.3) cands.push([r, b]);
+      }
+      cands.sort((x, y) => x[0] - y[0]);
+      const others = barea.filter((a) => a > 0).length;
+      for (const [, b] of cands) {
+        if (others <= 1) break;
+        const comps = area.map((_, c) => c).filter((c) => owner[c] === b);
+        let to = best(comps);
+        if (to < 0) to = nearest(b);
+        if (to < 0) continue;
+        for (const c of comps) remap.set(c, to);
+        break;
+      }
+    }
+    if (!remap.size) return;
+    for (let i = 0; i < N; i++) if (bit[i] >= 0 && remap.has(comp[i])) bit[i] = remap.get(comp[i])!;
+  }
 }
