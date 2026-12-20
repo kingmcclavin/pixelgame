@@ -48,15 +48,29 @@ export function useManifest(m: Manifest) {
     // a turn or colour variant that was not rendered: use the plain model's footprint
     const p = parseKey(key);
     const base = m.sprites[`${p.kit}/${p.model}`];
-    return base ? turnFoot(base, p.rot) : undefined;
+    if (base) return turnFoot(base, p.rot);
+    const any = anyVariant(m, p.kit, p.model, p.rot);
+    return any ? (any.rot === p.rot ? any.s : turnFoot(any.s, (p.rot - any.rot + 4) % 4)) : undefined;
   });
+}
+
+/** Some rendered colour variant of a model, preferably in the same turn. */
+function anyVariant(m: Manifest, kit: string, model: string, rot: number) {
+  let found: { s: SpriteMeta; rot: number } | undefined;
+  for (const k in m.sprites) {
+    const q = parseKey(k);
+    if (q.kit !== kit || q.model !== model) continue;
+    if (q.rot === rot) return { s: m.sprites[k], rot };
+    found ??= { s: m.sprites[k], rot: q.rot };
+  }
+  return found;
 }
 
 function meta(key: string): SpriteMeta {
   const sp = manifest?.sprites;
   // a variant that was not rendered falls back to the plain colours, then to the plain model
   const p = parseKey(key);
-  const s = sp?.[key] ?? sp?.[`${p.kit}/${p.model}${p.rot ? '@' + p.rot : ''}`] ?? sp?.[`${p.kit}/${p.model}`];
+  const s = sp?.[key] ?? sp?.[`${p.kit}/${p.model}${p.rot ? '@' + p.rot : ''}`] ?? sp?.[`${p.kit}/${p.model}`] ?? (manifest && anyVariant(manifest, p.kit, p.model, p.rot)?.s);
   if (!s) throw new Error('Sprite not in atlas: ' + key);
   return s;
 }
