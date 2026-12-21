@@ -107,8 +107,8 @@ export class Game3D {
     this.sun = new THREE.DirectionalLight(0xffffff, 2.0);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -338,9 +338,24 @@ export class Game3D {
     if (animate) this.anims.set(id, performance.now());
     const o = this.objects[p.obj];
     if (this.objDone(o)) {
+      this.setSolid(o, true);
       if (animate) this.anims.set('o' + o.index, performance.now() + DROP_MS * 0.7);
       if (o.live) this.startLive(o, animate ? DROP_MS + POP_MS : 0);
     }
+  }
+
+  /**
+   * A finished object is closed, so it is drawn with its models' own
+   * one-sided materials; while chunks are missing, their insides show.
+   */
+  private setSolid(o: Object3D, solid: boolean) {
+    for (const p of o.pieces)
+      for (const m of p.mesh.children as THREE.Mesh[]) {
+        const mat = m.material as THREE.Material;
+        m.userData.open ??= mat.userData.solid ? mat : undefined;
+        if (!m.userData.open) continue;
+        m.material = solid ? m.userData.open.userData.solid : m.userData.open;
+      }
   }
 
   undo() {
@@ -348,6 +363,7 @@ export class Game3D {
     if (!id || this.complete) return;
     this.placed.delete(id);
     const p = this.byId.get(id)!;
+    this.setSolid(this.objects[p.obj], false);
     this.stopLive(p.obj);
     this.stage.add(id);
     this.hooks.sound('undo');

@@ -338,6 +338,9 @@ function twoSided(m: THREE.Material) {
   if (!c) {
     c = m.clone();
     c.side = THREE.DoubleSide;
+    // cast shadows from back faces only, like a closed model (no striped self-shadowing)
+    c.shadowSide = THREE.BackSide;
+    c.userData.solid = m;
     sided.set(m, c);
   }
   return c;
