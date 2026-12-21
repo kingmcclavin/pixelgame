@@ -142,7 +142,7 @@ function Play3D({ levelId, onBack }: { levelId: string; onBack: () => void }) {
   }, [hint]);
 
   const c = ctrlRef.current;
-  const pct = c ? Math.round(c.progress() * 100) : 0;
+  const pct = c ? Math.round((c.ready ? c.progress() : c.loaded) * 100) : 0;
   return (
     <div className="screen game" style={{ background: `linear-gradient(${world.sky[0]}, ${world.sky[1]})` }}>
       <div className="game-stage" ref={stage} />
@@ -160,7 +160,7 @@ function Play3D({ levelId, onBack }: { levelId: string; onBack: () => void }) {
         <div className="title-pill">
           <div className="t">
             <span>{level.name}</span>
-            <small>{c?.ready ? `${c.objectsDone}/${c.objects.length} built` : 'Loading…'}</small>
+            <small>{c?.ready ? `${c.objectsDone}/${c.objects.length} built` : `Loading… ${pct}%`}</small>
           </div>
           <div className="bar">
             <div style={{ width: `${pct}%` }} />

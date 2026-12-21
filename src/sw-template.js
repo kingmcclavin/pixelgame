@@ -23,12 +23,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
-    // App shell: serve cached index for navigations, refresh in background.
+    // App shell: serve the cached page (the game, or the 3D test page) for
+    // navigations, refresh it in the background.
+    const page = url.pathname.endsWith('/') ? './' : url.origin + url.pathname;
     event.respondWith(
-      caches.match('./', { ignoreVary: true }).then((cached) => {
+      caches.match(page, { ignoreVary: true, ignoreSearch: true }).then((cached) => {
         const network = fetch(req)
           .then((res) => {
-            if (res.ok) caches.open(CACHE).then((c) => c.put('./', res.clone()));
+            if (res.ok) caches.open(CACHE).then((c) => c.put(page, res.clone()));
             return res;
           })
           .catch(() => cached);

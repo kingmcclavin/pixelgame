@@ -65,6 +65,10 @@ export class Game3D {
   objectsDone = 0;
   total = 0;
   error = '';
+  /** share of the loading done, 0–1 */
+  loaded = 0;
+  /** how long loading took (ms since the start), by step */
+  timings: Record<string, number> = {};
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -135,14 +139,21 @@ export class Game3D {
   }
 
   private async init() {
+    const t0 = performance.now();
     const keys = this.level.pieces.flatMap((p) => p.imgs?.map((i) => i.key) ?? []);
-    await loadModels(keys);
+    await loadModels(keys, (done, total) => {
+      this.loaded = total ? (0.85 * done) / total : 0.85;
+      this.hooks.onChange();
+    });
+    this.timings.models = Math.round(performance.now() - t0);
     if (this.destroyed) return;
     const { w, h } = this.level;
     this.scene.add(buildGround(this.level));
     // yield between heavy steps so the page stays responsive
     await new Promise((r) => setTimeout(r, 0));
+    this.timings.ground = Math.round(performance.now() - t0);
     const { objects, fixed } = buildObjects(this.level);
+    this.timings.objects = Math.round(performance.now() - t0);
     if (this.destroyed) return;
     this.scene.add(fixed);
     this.objects = objects;
@@ -169,6 +180,9 @@ export class Game3D {
     this.home(false);
     this.complete = this.placed.size === this.total;
     this.ready = true;
+    this.timings.ready = Math.round(performance.now() - t0);
+    this.loaded = 1;
+    window.dispatchEvent(new Event('game3d-ready'));
     this.recompute(false);
     if (!this.complete) this.frameStage(false);
     this.hooks.onChange();

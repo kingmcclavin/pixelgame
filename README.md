@@ -153,7 +153,7 @@ The first run renders every model once to measure it. It then builds every level
 
 ## 3D version (test)
 
-`3d.html` plays the same levels as a real 3D diorama (three.js): spin it with one finger, pinch to zoom, two fingers to pan. Each object is built from Kenney's actual 3D models, cut into chunks (`src/game3d/split3d.ts`: the surface is divided into the regions nearest a few centres spread over it, roofs apart from walls), and the chunks are dragged from the tray onto the object's dark shape. Finished people walk about with Kenney's own walk animation. The models are packed per kit into compressed GLBs in `public/assets/kenney3d/`:
+`3d.html` plays the same levels as a real 3D diorama (three.js): spin it with one finger, pinch to zoom, two fingers to pan. Each object is built from Kenney's actual 3D models, cut into chunks (`src/game3d/split3d.ts`: the surface is divided into the regions nearest a few centres spread over it, roofs apart from walls), and the chunks are dragged from the tray onto the object's dark shape. Finished people walk about with Kenney's own walk animation. The models are packed one compressed GLB per model in `public/assets/kenney3d/<kit>/`, with each kit's texture stored once beside them, so a level downloads only the models it shows (well under 1 MB per level). The page shows how much has loaded, and once a level is up it registers the service worker, which keeps the game and every model it has fetched for quick, offline reloads:
 
 ```bash
 node tools/assets/pack3d.mjs <dir with unzipped Kenney kits> <work>/jobs.json public/assets/kenney3d

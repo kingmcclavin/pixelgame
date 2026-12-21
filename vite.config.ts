@@ -22,10 +22,11 @@ function serviceWorker(): Plugin {
         'icons/favicon.png',
         // Kenney sprite atlases
         ...readdirSync('public/assets/kenney').map((f) => `assets/kenney/${f}`),
-        // Kenney 3D models (the 3D version)
-        ...readdirSync('public/assets/kenney3d').map((f) => `assets/kenney3d/${f}`),
+        // (the 3D version's models are cached as levels load them, not up front)
+        'assets/kenney3d/manifest.json',
       ];
-      const all = ['./', ...files, ...publicFiles];
+      // (the HTML pages are emitted after this hook runs, so they are named here)
+      const all = ['./', '3d.html', ...files.filter((f) => !f.endsWith('.html')), ...publicFiles];
       const hash = createHash('sha1').update(all.join('|') + Date.now()).digest('hex').slice(0, 10);
       const template = readFileSync('src/sw-template.js', 'utf8');
       const source = template

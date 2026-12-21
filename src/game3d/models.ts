@@ -1,6 +1,6 @@
 /**
- * Loads Kenney's 3D models (one compressed GLB per kit, one glTF scene per
- * model) and places copies of them in the world, the same way the sprite
+ * Loads Kenney's 3D models (one small compressed GLB per model, textures
+ * shared per kit) and places copies of them in the world, the same way the sprite
  * renderer did: kit scale, quarter turns about the vertical, colour variants.
  */
 import * as THREE from 'three';
@@ -12,31 +12,73 @@ import { KIT_SCALE, parseKey } from '../game/kenney/catalog';
 /** Height of one game z unit in 3D units (tiles are 1 × 1; the 2:1 sprites drew z at 32 px against 39.2 px per unit). */
 export const ZK = Math.sqrt(2 / 3);
 
-interface Manifest3D {
-  kits: Record<string, { file: string; models: string[]; variations: string[] }>;
+interface Sampler {
+  mag: number | null;
+  min: number | null;
+  wrapS: number;
+  wrapT: number;
 }
-interface Kit {
-  scenes: Map<string, THREE.Object3D>;
-  clips: Map<string, THREE.AnimationClip[]>;
+interface Manifest3D {
+  kits: Record<string, { models: string[]; variations: string[]; textures: Record<string, Sampler> }>;
+}
+interface Model {
+  scene: THREE.Object3D;
+  clips: THREE.AnimationClip[];
 }
 
 const BASE = `${import.meta.env.BASE_URL}assets/kenney3d/`;
 let manifest: Promise<Manifest3D> | undefined;
-const kits = new Map<string, Promise<Kit>>();
-const loaded = new Map<string, Kit>();
-const variations = new Map<string, Promise<THREE.Texture>>();
-const variationTex = new Map<string, THREE.Texture>();
+const models = new Map<string, Promise<Model>>(); // 'kit/model' →
+const loaded = new Map<string, Model>();
+const textures = new Map<string, Promise<THREE.Texture>>(); // file name →
+const textureOf = new Map<string, THREE.Texture>();
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
-function getManifest() {
+/** Start fetching the model list (call as early as possible). */
+export function getManifest() {
   manifest ??= fetch(BASE + 'manifest.json').then((r) => {
     if (!r.ok) throw new Error('Could not load the 3D models');
     return r.json() as Promise<Manifest3D>;
   });
+  manifest.catch(() => (manifest = undefined));
   return manifest;
 }
 
-/** Kenney's untextured kits store their colours as sRGB values; everything is matte. */
+// glTF samplers use WebGL's numbers
+const GL: Record<number, number> = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9985: THREE.LinearMipmapNearestFilter,
+  9986: THREE.NearestMipmapLinearFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+  33071: THREE.ClampToEdgeWrapping,
+  33648: THREE.MirroredRepeatWrapping,
+  10497: THREE.RepeatWrapping,
+};
+
+function loadTexture(file: string, s?: Sampler) {
+  let p = textures.get(file);
+  if (!p) {
+    p = new THREE.TextureLoader().loadAsync(BASE + file).then((t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.flipY = false;
+      if (s) {
+        if (s.mag && GL[s.mag]) t.magFilter = GL[s.mag] as THREE.MagnificationTextureFilter;
+        if (s.min && GL[s.min]) t.minFilter = GL[s.min] as THREE.MinificationTextureFilter;
+        if (GL[s.wrapS]) t.wrapS = GL[s.wrapS] as THREE.Wrapping;
+        if (GL[s.wrapT]) t.wrapT = GL[s.wrapT] as THREE.Wrapping;
+      }
+      textureOf.set(file, t);
+      return t;
+    });
+    p.catch(() => textures.delete(file));
+    textures.set(file, p);
+  }
+  return p;
+}
+
+/** Kenney's untextured kits store their colours as sRGB values; everything is matte. Textures are shared per kit. */
 function fixMaterials(root: THREE.Object3D) {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -46,75 +88,65 @@ function fixMaterials(root: THREE.Object3D) {
       m.userData.fixed = true;
       m.metalness = 0;
       m.roughness = 1;
-      if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-      else m.color.convertSRGBToLinear();
+      const tex = m.userData.tex as string | undefined;
+      if (tex) {
+        m.map = textureOf.get(tex) ?? null;
+        m.needsUpdate = true;
+      } else m.color.convertSRGBToLinear();
     }
   });
 }
 
-function loadKit(kit: string): Promise<Kit> {
-  let p = kits.get(kit);
+function loadModel(kit: string, model: string): Promise<Model> {
+  const id = `${kit}/${model}`;
+  let p = models.get(id);
   if (!p) {
     p = (async () => {
       const m = await getManifest();
       const info = m.kits[kit];
-      if (!info) throw new Error('No 3D kit ' + kit);
-      const gltf = await loader.loadAsync(BASE + info.file);
-      const scenes = new Map<string, THREE.Object3D>();
-      for (const s of gltf.scenes) {
-        fixMaterials(s);
-        scenes.set(s.name, s);
-      }
-      const clips = new Map<string, THREE.AnimationClip[]>();
-      for (const a of gltf.animations) {
-        const [model, name] = a.name.split('|');
-        a.name = name ?? a.name;
-        const list = clips.get(model) ?? [];
-        list.push(a);
-        clips.set(model, list);
-      }
-      await Promise.all(
-        info.variations.map(async (v) => {
-          const key = `${kit}~${v}`;
-          if (!variations.has(key)) {
-            const tp = new THREE.TextureLoader().loadAsync(`${BASE}${kit}~${v}.png`).then((t) => {
-              t.colorSpace = THREE.SRGBColorSpace;
-              t.flipY = false;
-              variationTex.set(key, t);
-              return t;
-            });
-            variations.set(key, tp);
-          }
-          await variations.get(key);
-        }),
-      );
-      const k = { scenes, clips };
-      loaded.set(kit, k);
-      return k;
+      if (!info || !info.models.includes(model)) throw new Error('No 3D model ' + id);
+      const [gltf] = await Promise.all([
+        loader.loadAsync(`${BASE}${kit}/${model}.glb`),
+        ...Object.entries(info.textures).map(([f, s]) => loadTexture(f, s)),
+        ...info.variations.map((v) => loadTexture(`${kit}~${v}.png`)),
+      ]);
+      fixMaterials(gltf.scene);
+      const res = { scene: gltf.scene, clips: gltf.animations };
+      loaded.set(id, res);
+      return res;
     })();
-    p.catch(() => kits.delete(kit));
-    kits.set(kit, p);
+    p.catch(() => models.delete(id));
+    models.set(id, p);
   }
   return p;
 }
 
-/** Load every kit these sprite keys need. */
-export async function loadModels(keys: Iterable<string>) {
-  const need = new Set<string>();
-  for (const k of keys) need.add(parseKey(k).kit);
-  await Promise.all([...need].map(loadKit));
+/** Load every model these sprite keys need; `progress(done, total)` is called as they arrive. */
+export async function loadModels(keys: Iterable<string>, progress?: (done: number, total: number) => void) {
+  const need = new Map<string, [string, string]>();
+  for (const k of keys) {
+    const p = parseKey(k);
+    need.set(`${p.kit}/${p.model}`, [p.kit, p.model]);
+  }
+  let done = 0;
+  progress?.(0, need.size);
+  await Promise.all(
+    [...need.values()].map(([kit, model]) =>
+      loadModel(kit, model).then(() => progress?.(++done, need.size)),
+    ),
+  );
 }
 
 /** Can the model of this key be placed (its kit loaded)? */
 export function hasModel(key: string) {
   const p = parseKey(key);
-  return !!loaded.get(p.kit)?.scenes.has(p.model);
+  return loaded.has(`${p.kit}/${p.model}`);
 }
 
 /** Animation clips of a model (people and pets: idle, walk). */
 export function clipsOf(key: string): THREE.AnimationClip[] {
   const p = parseKey(key);
-  return loaded.get(p.kit)?.clips.get(p.model) ?? [];
+  return loaded.get(`${p.kit}/${p.model}`)?.clips ?? [];
 }
 
 /**
@@ -123,11 +155,11 @@ export function clipsOf(key: string): THREE.AnimationClip[] {
  */
 export function instance(key: string, x: number, y: number, z: number, k = 1): THREE.Object3D {
   const p = parseKey(key);
-  const src = loaded.get(p.kit)?.scenes.get(p.model);
+  const src = loaded.get(`${p.kit}/${p.model}`)?.scene;
   if (!src) throw new Error('3D model not loaded: ' + key);
   const obj = cloneSkinned(src);
   if (p.tex) {
-    const t = variationTex.get(`${p.kit}~${p.tex}`);
+    const t = textureOf.get(`${p.kit}~${p.tex}.png`);
     if (t)
       obj.traverse((o) => {
         const mesh = o as THREE.Mesh;
