@@ -61,6 +61,9 @@ export function MainMenu() {
         >
           ▶ {done === 0 && !inProgress ? 'Start building' : inProgress ? `Continue · ${nextName}` : `Play · ${nextName}`}
         </button>
+        <a className="btn light wide" href="./3d.html" onClick={() => sfx.tap()}>
+          🧊 Try the 3D version (test)
+        </a>
         <div className="menu-row">
           <button
             className="btn light"

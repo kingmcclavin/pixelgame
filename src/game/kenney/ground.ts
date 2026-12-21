@@ -64,7 +64,7 @@ export function groundFrame(level: LevelDef) {
   return { ox, oy, w: W, h: H };
 }
 
-function heightOf(level: LevelDef) {
+export function heightOf(level: LevelDef) {
   return (x: number, y: number) => {
     const c = level.terrain[y]?.[x] ?? ' ';
     if (c === ' ') return -Infinity;
@@ -85,12 +85,16 @@ export function paintGround(level: LevelDef): Sprite {
   return { canvas, ox: f.ox, oy: f.oy, w: f.w, h: f.h, mask: new Uint8Array(0), cx: f.w / 2, cy: f.h / 2 };
 }
 
-/** Paint the ground into a context whose origin is the world origin (any scale). */
-export function drawGround(g: CanvasRenderingContext2D, level: LevelDef) {
+/**
+ * Paint the ground into a context whose origin is the world origin (any scale).
+ * With `top`, it is painted seen from straight above (`top` px per tile, no
+ * sides): the texture of the 3D ground.
+ */
+export function drawGround(g: CanvasRenderingContext2D, level: LevelDef, top?: number) {
   const { w, h } = level;
   const ch = (x: number, y: number) => level.terrain[y]?.[x] ?? ' ';
   const hz = heightOf(level);
-  const P = (x: number, y: number, z: number): [number, number] => [projX(x, y), projY(x, y, z)];
+  const P = top ? (x: number, y: number): [number, number] => [x * top, y * top] : (x: number, y: number, z: number): [number, number] => [projX(x, y), projY(x, y, z)];
   const poly = (pts: [number, number][], fill: string) => {
     g.beginPath();
     pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
@@ -111,6 +115,11 @@ export function drawGround(g: CanvasRenderingContext2D, level: LevelDef) {
     // sides facing the viewer, down to the lower neighbour (or the base at the edge)
     const zr = Math.max(BASE_Z, x + 1 < w ? hz(x + 1, y) : BASE_Z);
     const zl = Math.max(BASE_Z, y + 1 < h ? hz(x, y + 1) : BASE_Z);
+    if (top) {
+      poly([P(x, y, z), P(x + 1, y, z), P(x + 1, y + 1, z), P(x, y + 1, z)], look.top);
+      marks(g, c, x, y, z, P, ch);
+      continue;
+    }
     if (zr < z) {
       poly([P(x + 1, y, z), P(x + 1, y + 1, z), P(x + 1, y + 1, zr), P(x + 1, y, zr)], look.side ? shade(look.side, 0.85) : SOIL_R);
       if (!look.side) poly([P(x + 1, y, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z - 0.08), P(x + 1, y, z - 0.08)], shade(look.top, 0.8));
@@ -215,4 +224,10 @@ function marks(g: CanvasRenderingContext2D, c: string, x: number, y: number, z: 
         line(g, P, z, [[x + 0.55, y + 0.62], [x + 0.6, y + 0.55]], 'rgba(40,120,60,0.45)', 2);
       }
   }
+}
+
+/** Colours of a ground tile: its top, and the earth (or kerb) on its sides. */
+export function groundLook(c: string): { top: string; side: string } {
+  const look = LOOK[c] ?? LOOK.g;
+  return { top: look.top, side: look.side ?? SOIL_L };
 }

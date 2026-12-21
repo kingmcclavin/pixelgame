@@ -22,6 +22,8 @@ function serviceWorker(): Plugin {
         'icons/favicon.png',
         // Kenney sprite atlases
         ...readdirSync('public/assets/kenney').map((f) => `assets/kenney/${f}`),
+        // Kenney 3D models (the 3D version)
+        ...readdirSync('public/assets/kenney3d').map((f) => `assets/kenney3d/${f}`),
       ];
       const all = ['./', ...files, ...publicFiles];
       const hash = createHash('sha1').update(all.join('|') + Date.now()).digest('hex').slice(0, 10);
@@ -37,5 +39,5 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), serviceWorker()],
-  build: { target: 'es2020', assetsInlineLimit: 0 },
+  build: { target: 'es2020', assetsInlineLimit: 0, rollupOptions: { input: { main: 'index.html', game3d: '3d.html' } } },
 });

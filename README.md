@@ -151,6 +151,16 @@ tools/assets/build.sh <kits folder> <work folder>
 
 The first run renders every model once to measure it. It then builds every level to find the models they use, renders those with three.js in headless Chromium (2:1 isometric, one fixed light), and packs them into `public/assets/kenney/`. It needs Playwright's Chromium and Python with Pillow.
 
+## 3D version (test)
+
+`3d.html` plays the same levels as a real 3D diorama (three.js): spin it with one finger, pinch to zoom, two fingers to pan. Each object is built from Kenney's actual 3D models, cut into chunks (`src/game3d/split3d.ts`: the surface is divided into the regions nearest a few centres spread over it, roofs apart from walls), and the chunks are dragged from the tray onto the object's dark shape. Finished people walk about with Kenney's own walk animation. The models are packed per kit into compressed GLBs in `public/assets/kenney3d/`:
+
+```bash
+node tools/assets/pack3d.mjs <dir with unzipped Kenney kits> <work>/jobs.json public/assets/kenney3d
+```
+
+(`jobs.json` comes from the sprite build above.) Progress in the 3D version is saved separately, in localStorage.
+
 ## Icons
 
 The app icons in `public/icons/` are rendered from an in-game diorama. To regenerate them:
